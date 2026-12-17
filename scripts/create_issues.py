@@ -22,6 +22,7 @@ import json
 import os
 import re
 import sys
+import time
 import unicodedata
 import urllib.error
 import urllib.request
@@ -136,29 +137,43 @@ class GitHub:
         self.token = token
 
     def api(self, method: str, path: str, payload: dict | None = None):
-        request = urllib.request.Request(
-            f"https://api.github.com/repos/{self.repo}{path}",
-            method=method,
-            data=json.dumps(payload).encode("utf-8") if payload is not None else None,
-            headers={
-                "Authorization": f"Bearer {self.token}",
-                "Accept": "application/vnd.github+json",
-                "Content-Type": "application/json",
-                "X-GitHub-Api-Version": "2022-11-28",
-            },
-        )
-        try:
-            with urllib.request.urlopen(request) as response:
-                return response.status, json.loads(response.read() or b"{}")
-        except urllib.error.HTTPError as err:
-            body = err.read() or b"{}"
+        # GitHub secondary rate limit (403/429) khi tạo nhiều issue liên tục:
+        # chờ theo Retry-After (hoặc backoff 60s, 120s, ...) rồi thử lại,
+        # tối đa 6 lần; script idempotent nên thử lại không tạo trùng.
+        wait = 60
+        for attempt in range(6):
+            request = urllib.request.Request(
+                f"https://api.github.com/repos/{self.repo}{path}",
+                method=method,
+                data=json.dumps(payload).encode("utf-8") if payload is not None else None,
+                headers={
+                    "Authorization": f"Bearer {self.token}",
+                    "Accept": "application/vnd.github+json",
+                    "Content-Type": "application/json",
+                    "X-GitHub-Api-Version": "2022-11-28",
+                },
+            )
             try:
-                parsed = json.loads(body)
-            except json.JSONDecodeError:
-                parsed = {"message": body.decode("utf-8", "replace")}
-            return err.code, parsed
-        except urllib.error.URLError as err:
-            raise SystemExit(f"Không gọi được GitHub API ({method} {path}): {err}") from err
+                with urllib.request.urlopen(request) as response:
+                    return response.status, json.loads(response.read() or b"{}")
+            except urllib.error.HTTPError as err:
+                body = err.read() or b"{}"
+                try:
+                    parsed = json.loads(body)
+                except json.JSONDecodeError:
+                    parsed = {"message": body.decode("utf-8", "replace")}
+                message = str(parsed.get("message", "")).lower()
+                if err.code in (403, 429) and "rate limit" in message and attempt < 5:
+                    retry_after = err.headers.get("Retry-After") if err.headers else None
+                    delay = int(retry_after) if retry_after and retry_after.isdigit() else wait
+                    print(f"Rate limit ({method} {path}); chờ {delay}s rồi thử lại "
+                          f"(lần {attempt + 2}/6)...", flush=True)
+                    time.sleep(delay)
+                    wait *= 2
+                    continue
+                return err.code, parsed
+            except urllib.error.URLError as err:
+                raise SystemExit(f"Không gọi được GitHub API ({method} {path}): {err}") from err
 
     def existing_titles(self) -> set[str]:
         """Lấy mọi tiêu đề issue (kể cả đã đóng), phân trang 100/trang."""
@@ -236,7 +251,8 @@ def main(argv: list[str] | None = None) -> int:
         )
         if status == 201:
             created += 1
-            print(f"created #{result['number']}: {title}")
+            print(f"created #{result['number']}: {title}", flush=True)
+            time.sleep(1.2)  # giãn nhịp tạo issue, tránh secondary rate limit
         else:
             print(f"Tạo issue thất bại HTTP {status}: {title} {result}", file=sys.stderr)
             return 1
