@@ -1,0 +1,1 @@
+Đổi nội dung file này (ví dụ tăng số lần kích hoạt) rồi push lên main để chạy workflow tao-issue.yml tạo 112 issue từ docs/01-product/feature-catalog.md; script idempotent nên chạy lại không tạo trùng. Lần kích hoạt: 1 (17/12/2026).
