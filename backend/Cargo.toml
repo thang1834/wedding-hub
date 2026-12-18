@@ -20,6 +20,7 @@ chrono = { version = "0.4", default-features = false, features = ["clock", "serd
 async-trait = "0.1"
 # Redis is optional at runtime: when REDIS_URL is unset the in-memory
 # fallback serves cache / rate-limit / job queue (feature #3).
+zip = { version = "9", default-features = false, features = ["deflate"] }
 redis = { version = "0.32", default-features = false, features = ["tokio-comp", "connection-manager"] }
 
 [dev-dependencies]

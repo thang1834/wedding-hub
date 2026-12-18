@@ -160,6 +160,19 @@ pub struct AuditEntry {
     pub created_at: DateTime<Utc>,
 }
 
+/// One GĐ1 planning aggregate row (features #15-#34). `kind` selects the
+/// table (`wedding_events`, `guest_households`, ...); `project_id` is the
+/// isolation scope and `payload` is the aggregate document.
+#[derive(Debug, Clone)]
+pub struct PlanningEntity {
+    pub kind: String,
+    pub id: Uuid,
+    pub project_id: Uuid,
+    pub payload: Value,
+    pub created_at: DateTime<Utc>,
+    pub updated_at: DateTime<Utc>,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ChecklistTemplate {

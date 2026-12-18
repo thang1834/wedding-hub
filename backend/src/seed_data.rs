@@ -109,20 +109,48 @@ pub fn districts() -> Vec<District> {
 }
 
 pub fn checklist_templates() -> Vec<ChecklistTemplate> {
-    vec![ChecklistTemplate {
-        code: "chuan-mien-bac".to_owned(),
-        name_vi: "Checklist cưới chuẩn miền Bắc".to_owned(),
-        region: Some("mien-bac".to_owned()),
-        items: json!([
-            { "title": "Chốt ngày dạm ngõ, ăn hỏi, cưới", "daysBefore": 180 },
-            { "title": "Đặt studio chụp ảnh cưới", "daysBefore": 150 },
-            { "title": "Đặt nhà hàng/sảnh tiệc", "daysBefore": 150 },
-            { "title": "Chọn váy cưới và áo dài ăn hỏi", "daysBefore": 120 },
-            { "title": "Đặt makeup ngày cưới", "daysBefore": 90 },
-            { "title": "Chuẩn bị tráp lễ vật ăn hỏi", "daysBefore": 45 },
-            { "title": "Gửi thiệp mời và chốt RSVP", "daysBefore": 30 },
-            { "title": "Chốt số bàn với nhà hàng", "daysBefore": 7 },
-            { "title": "Tổng duyệt kịch bản rước dâu", "daysBefore": 1 }
-        ]),
-    }]
+    vec![
+        ChecklistTemplate {
+            code: "chuan-mien-bac".to_owned(),
+            name_vi: "Checklist cưới chuẩn miền Bắc".to_owned(),
+            region: Some("mien-bac".to_owned()),
+            items: json!([
+                { "title": "Chốt ngày dạm ngõ, ăn hỏi, cưới", "daysBefore": 180 },
+                { "title": "Đặt studio chụp ảnh cưới", "daysBefore": 150 },
+                { "title": "Đặt nhà hàng/sảnh tiệc", "daysBefore": 150 },
+                { "title": "Chọn váy cưới và áo dài ăn hỏi", "daysBefore": 120 },
+                { "title": "Đặt makeup ngày cưới", "daysBefore": 90 },
+                { "title": "Chuẩn bị tráp lễ vật ăn hỏi", "daysBefore": 45 },
+                { "title": "Gửi thiệp mời và chốt RSVP", "daysBefore": 30 },
+                { "title": "Chốt số bàn với nhà hàng", "daysBefore": 7 },
+                { "title": "Tổng duyệt kịch bản rước dâu", "daysBefore": 1 }
+            ]),
+        },
+        ChecklistTemplate {
+            code: "chuan-mien-trung".to_owned(),
+            name_vi: "Checklist cưới chuẩn miền Trung".to_owned(),
+            region: Some("mien-trung".to_owned()),
+            items: json!([
+                { "title": "Chốt ngày dạm ngõ, ăn hỏi, cưới", "daysBefore": 180 },
+                { "title": "Đặt studio chụp ảnh cưới", "daysBefore": 150 },
+                { "title": "Đặt nhà hàng/sảnh tiệc", "daysBefore": 150 },
+                { "title": "Chuẩn bị mâm quả theo phong tục miền Trung", "daysBefore": 30 },
+                { "title": "Gửi thiệp mời và chốt RSVP", "daysBefore": 30 },
+                { "title": "Chốt số bàn với nhà hàng", "daysBefore": 7 }
+            ]),
+        },
+        ChecklistTemplate {
+            code: "chuan-mien-nam".to_owned(),
+            name_vi: "Checklist cưới chuẩn miền Nam".to_owned(),
+            region: Some("mien-nam".to_owned()),
+            items: json!([
+                { "title": "Chốt ngày dạm ngõ, ăn hỏi, cưới", "daysBefore": 180 },
+                { "title": "Đặt studio chụp ảnh cưới", "daysBefore": 150 },
+                { "title": "Đặt nhà hàng/sảnh tiệc", "daysBefore": 150 },
+                { "title": "Chuẩn bị mâm quả sáu/ tám quả và heo quay", "daysBefore": 30 },
+                { "title": "Gửi thiệp mời và chốt RSVP", "daysBefore": 30 },
+                { "title": "Chốt số bàn với nhà hàng", "daysBefore": 7 }
+            ]),
+        },
+    ]
 }

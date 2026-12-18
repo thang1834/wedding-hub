@@ -57,6 +57,20 @@ fn templates() -> &'static HashMap<&'static str, (&'static str, &'static str)> {
                 ),
             ),
             (
+                "planning_reminder",
+                (
+                    "Nhắc việc cưới: {{title}}",
+                    "Việc \"{{title}}\" đến hạn {{dueDate}}. Mở Wedding Hub để xem chi tiết và cập nhật tiến độ.",
+                ),
+            ),
+            (
+                "project_member_invited",
+                (
+                    "Bạn được mời vào hồ sơ cưới {{projectTitle}}",
+                    "Xin chào {{name}}, bạn vừa được thêm vào hồ sơ cưới {{projectTitle}} với vai trò {{role}}.",
+                ),
+            ),
+            (
                 "member_invited",
                 (
                     "Bạn được mời vào {{organizationName}}",

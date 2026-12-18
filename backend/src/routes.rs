@@ -2,7 +2,7 @@
 
 use crate::error::{ok, ApiError, ApiResult};
 use crate::state::AppState;
-use crate::{auth, media, notifications, orgs};
+use crate::{auth, media, notifications, orgs, planning};
 use axum::extract::{Request, State};
 use axum::http::{HeaderName, HeaderValue};
 use axum::middleware::Next;
@@ -92,6 +92,7 @@ pub fn build_app(state: AppState) -> Router {
         .merge(orgs::router())
         .merge(media::router())
         .merge(notifications::router())
+        .merge(planning::router())
         .fallback(not_found)
         // Media uploads are validated against MEDIA_MAX_UPLOAD_BYTES (25 MiB
         // default) in the handler; lift axum's 2 MiB default body limit.

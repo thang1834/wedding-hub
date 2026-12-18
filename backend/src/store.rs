@@ -7,7 +7,7 @@
 use crate::error::{ApiError, ApiResult};
 use crate::models::{
     AuditEntry, Branch, ChecklistTemplate, District, MediaAsset, Membership, Notification,
-    OneTimeToken, Organization, Province, RefreshToken, ServiceCategory, User,
+    OneTimeToken, Organization, PlanningEntity, Province, RefreshToken, ServiceCategory, User,
 };
 use crate::seed_data;
 use async_trait::async_trait;
@@ -88,6 +88,19 @@ pub trait Store: Send + Sync {
         organization_id: Uuid,
         limit: i64,
     ) -> ApiResult<Vec<AuditEntry>>;
+
+    // GĐ1 planning aggregates (features #15-#34), scoped by project.
+    async fn put_planning_entity(&self, entity: PlanningEntity) -> ApiResult<PlanningEntity>;
+    async fn planning_entity(&self, kind: &str, id: Uuid) -> ApiResult<Option<PlanningEntity>>;
+    async fn planning_entities(
+        &self,
+        kind: &str,
+        project_id: Uuid,
+    ) -> ApiResult<Vec<PlanningEntity>>;
+    /// Cross-project lookup for public slug/token/member resolution only;
+    /// callers must re-check scope before exposing anything.
+    async fn planning_entities_all(&self, kind: &str) -> ApiResult<Vec<PlanningEntity>>;
+    async fn delete_planning_entity(&self, kind: &str, id: Uuid) -> ApiResult<()>;
 }
 
 pub type SharedStore = Arc<dyn Store>;
@@ -103,6 +116,7 @@ struct MemoryData {
     media: HashMap<Uuid, MediaAsset>,
     notifications: HashMap<Uuid, Notification>,
     audit: Vec<AuditEntry>,
+    planning: HashMap<(String, Uuid), PlanningEntity>,
 }
 
 pub struct MemoryStore {
@@ -525,5 +539,65 @@ impl Store for MemoryStore {
         items.sort_by_key(|e| std::cmp::Reverse(e.created_at));
         items.truncate(usize::try_from(limit.max(0)).unwrap_or(0));
         Ok(items)
+    }
+
+    async fn put_planning_entity(&self, entity: PlanningEntity) -> ApiResult<PlanningEntity> {
+        self.data
+            .write()
+            .await
+            .planning
+            .insert((entity.kind.clone(), entity.id), entity.clone());
+        Ok(entity)
+    }
+
+    async fn planning_entity(&self, kind: &str, id: Uuid) -> ApiResult<Option<PlanningEntity>> {
+        Ok(self
+            .data
+            .read()
+            .await
+            .planning
+            .get(&(kind.to_owned(), id))
+            .cloned())
+    }
+
+    async fn planning_entities(
+        &self,
+        kind: &str,
+        project_id: Uuid,
+    ) -> ApiResult<Vec<PlanningEntity>> {
+        let mut items: Vec<_> = self
+            .data
+            .read()
+            .await
+            .planning
+            .values()
+            .filter(|e| e.kind == kind && e.project_id == project_id)
+            .cloned()
+            .collect();
+        items.sort_by_key(|e| e.created_at);
+        Ok(items)
+    }
+
+    async fn planning_entities_all(&self, kind: &str) -> ApiResult<Vec<PlanningEntity>> {
+        let mut items: Vec<_> = self
+            .data
+            .read()
+            .await
+            .planning
+            .values()
+            .filter(|e| e.kind == kind)
+            .cloned()
+            .collect();
+        items.sort_by_key(|e| e.created_at);
+        Ok(items)
+    }
+
+    async fn delete_planning_entity(&self, kind: &str, id: Uuid) -> ApiResult<()> {
+        self.data
+            .write()
+            .await
+            .planning
+            .remove(&(kind.to_owned(), id));
+        Ok(())
     }
 }

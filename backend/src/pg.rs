@@ -6,7 +6,7 @@ use crate::config::AppConfig;
 use crate::error::{ApiError, ApiResult};
 use crate::models::{
     AuditEntry, Branch, ChecklistTemplate, District, MediaAsset, Membership, Notification,
-    OneTimeToken, Organization, Province, RefreshToken, ServiceCategory, User,
+    OneTimeToken, Organization, PlanningEntity, Province, RefreshToken, ServiceCategory, User,
 };
 use crate::store::{SharedStore, Store};
 use async_trait::async_trait;
@@ -49,6 +49,13 @@ pub async fn connect_and_migrate(config: &AppConfig) -> Result<SharedStore, Stri
                 "seed reference".into(),
                 sqlx::migrate::MigrationType::Simple,
                 include_str!("../migrations/0002_seed_reference.sql").into_sql_str(),
+                false,
+            ),
+            sqlx::migrate::Migration::new(
+                3,
+                "planning".into(),
+                sqlx::migrate::MigrationType::Simple,
+                include_str!("../migrations/0003_planning.sql").into_sql_str(),
                 false,
             ),
         ]),
@@ -193,6 +200,43 @@ fn notification_from_row(row: &PgRow) -> Notification {
         status: row.get("status"),
         created_at: row.get("created_at"),
         sent_at: row.get("sent_at"),
+    }
+}
+
+/// Whitelist mapping a planning kind to its table. Kinds come from code,
+/// never from user input; anything else is rejected before SQL is built.
+fn planning_table(kind: &str) -> ApiResult<&'static str> {
+    Ok(match kind {
+        "wedding_projects" => "wedding_projects",
+        "wedding_events" => "wedding_events",
+        "project_members" => "project_members",
+        "checklist_items" => "checklist_items",
+        "budget_items" => "budget_items",
+        "guest_households" => "guest_households",
+        "invitation_links" => "invitation_links",
+        "wedding_websites" => "wedding_websites",
+        "wishes" => "wishes",
+        "guest_photos" => "guest_photos",
+        "table_plans" => "table_plans",
+        "gift_records" => "gift_records",
+        "run_of_show_items" => "run_of_show_items",
+        "couple_documents" => "couple_documents",
+        "moodboard_items" => "moodboard_items",
+        "vendor_trackings" => "vendor_trackings",
+        "guest_checkins" => "guest_checkins",
+        "reminder_logs" => "reminder_logs",
+        _ => return Err(ApiError::internal("planning kind", &"unknown kind")),
+    })
+}
+
+fn planning_from_row(kind: &str, row: &PgRow) -> PlanningEntity {
+    PlanningEntity {
+        kind: kind.to_owned(),
+        id: row.get("id"),
+        project_id: row.get("project_id"),
+        payload: row.get("payload"),
+        created_at: row.get("created_at"),
+        updated_at: row.get("updated_at"),
     }
 }
 
@@ -826,5 +870,86 @@ impl Store for PgStore {
         .await
         .map_err(|e| map_error("audit entries of org", &e))?;
         Ok(rows.iter().map(audit_from_row).collect())
+    }
+
+    async fn put_planning_entity(&self, entity: PlanningEntity) -> ApiResult<PlanningEntity> {
+        let table = planning_table(&entity.kind)?;
+        let sql = format!(
+            "INSERT INTO {table} (id, project_id, payload, created_at, updated_at) \
+             VALUES ($1, $2, $3, $4, $5) \
+             ON CONFLICT (id) DO UPDATE SET project_id = EXCLUDED.project_id, \
+             payload = EXCLUDED.payload, updated_at = EXCLUDED.updated_at"
+        );
+        sqlx::query(sqlx::AssertSqlSafe(sql))
+            .bind(entity.id)
+            .bind(entity.project_id)
+            .bind(&entity.payload)
+            .bind(entity.created_at)
+            .bind(entity.updated_at)
+            .execute(&self.pool)
+            .await
+            .map_err(|e| map_error("put planning entity", &e))?;
+        Ok(entity)
+    }
+
+    async fn planning_entity(&self, kind: &str, id: Uuid) -> ApiResult<Option<PlanningEntity>> {
+        let table = planning_table(kind)?;
+        let sql = format!(
+            "SELECT id, project_id, payload, created_at, updated_at FROM {table} WHERE id = $1"
+        );
+        let row = sqlx::query(sqlx::AssertSqlSafe(sql))
+            .bind(id)
+            .fetch_optional(&self.pool)
+            .await
+            .map_err(|e| map_error("planning entity", &e))?;
+        Ok(row.as_ref().map(|row| planning_from_row(kind, row)))
+    }
+
+    async fn planning_entities(
+        &self,
+        kind: &str,
+        project_id: Uuid,
+    ) -> ApiResult<Vec<PlanningEntity>> {
+        let table = planning_table(kind)?;
+        let sql = format!(
+            "SELECT id, project_id, payload, created_at, updated_at FROM {table} \
+             WHERE project_id = $1 ORDER BY created_at"
+        );
+        let rows = sqlx::query(sqlx::AssertSqlSafe(sql))
+            .bind(project_id)
+            .fetch_all(&self.pool)
+            .await
+            .map_err(|e| map_error("planning entities", &e))?;
+        Ok(rows
+            .iter()
+            .map(|row| planning_from_row(kind, row))
+            .collect())
+    }
+
+    async fn planning_entities_all(&self, kind: &str) -> ApiResult<Vec<PlanningEntity>> {
+        let table = planning_table(kind)?;
+        let sql = format!(
+            "SELECT id, project_id, payload, created_at, updated_at FROM {table} \
+             ORDER BY created_at"
+        );
+        let rows = sqlx::query(sqlx::AssertSqlSafe(sql))
+            .fetch_all(&self.pool)
+            .await
+            .map_err(|e| map_error("planning entities all", &e))?;
+        Ok(rows
+            .iter()
+            .map(|row| planning_from_row(kind, row))
+            .collect())
+    }
+
+    async fn delete_planning_entity(&self, kind: &str, id: Uuid) -> ApiResult<()> {
+        let table = planning_table(kind)?;
+        let sql = format!("DELETE FROM {table} WHERE id = $1");
+        sqlx::query(sqlx::AssertSqlSafe(sql))
+            .bind(id)
+            .execute(&self.pool)
+            .await
+            .map_err(|e| map_error("delete planning entity", &e))?;
+        Ok(())
     }
 }
