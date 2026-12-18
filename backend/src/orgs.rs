@@ -349,6 +349,7 @@ async fn create_branch(
     Json(body): Json<BranchRequest>,
 ) -> ApiResult<Response> {
     principal.require("branch:manage", Scope::Organization(organization_id))?;
+    crate::growth::ensure_plan_capacity(&state, organization_id, "branches").await?;
     let name = body
         .name
         .as_deref()
@@ -390,6 +391,7 @@ async fn patch_branch(
     Json(body): Json<BranchRequest>,
 ) -> ApiResult<Response> {
     principal.require("branch:manage", Scope::Organization(organization_id))?;
+    crate::growth::ensure_plan_capacity(&state, organization_id, "branches").await?;
     // Tenant-filtered lookup: a branch of another organization is a 404.
     let mut branch = state
         .store

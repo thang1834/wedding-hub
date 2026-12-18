@@ -215,6 +215,9 @@ fn notification_from_row(row: &PgRow) -> Notification {
         status: row.get("status"),
         created_at: row.get("created_at"),
         sent_at: row.get("sent_at"),
+        attempts: row.get("attempts"),
+        next_attempt_at: row.get("next_attempt_at"),
+        last_error: row.get("last_error"),
     }
 }
 
@@ -329,6 +332,32 @@ fn marketplace_table(kind: &str) -> ApiResult<&'static str> {
         "vendor_templates" => "vendor_templates",
         "resource_transfers" => "resource_transfers",
         "vendor_imports" => "vendor_imports",
+        "subscription_plans" => "subscription_plans",
+        "org_subscriptions" => "org_subscriptions",
+        "subscription_invoices" => "subscription_invoices",
+        "sponsored_placements" => "sponsored_placements",
+        "referral_codes" => "referral_codes",
+        "referral_attributions" => "referral_attributions",
+        "partner_commissions" => "partner_commissions",
+        "platform_campaigns" => "platform_campaigns",
+        "campaign_optins" => "campaign_optins",
+        "campaign_redemptions" => "campaign_redemptions",
+        "ai_suggestions" => "ai_suggestions",
+        "api_keys" => "api_keys",
+        "webhook_endpoints" => "webhook_endpoints",
+        "webhook_deliveries" => "webhook_deliveries",
+        "integration_connections" => "integration_connections",
+        "concierge_requests" => "concierge_requests",
+        "storefronts" => "storefronts",
+        "loyalty_accounts" => "loyalty_accounts",
+        "loyalty_entries" => "loyalty_entries",
+        "partner_offers" => "partner_offers",
+        "partner_offer_leads" => "partner_offer_leads",
+        "fraud_signals" => "fraud_signals",
+        "feature_flags" => "feature_flags",
+        "account_deletion_requests" => "account_deletion_requests",
+        "push_subscriptions" => "push_subscriptions",
+        "post_wedding_actions" => "post_wedding_actions",
         _ => return Err(ApiError::internal("marketplace kind", &"unknown kind")),
     })
 }
@@ -875,8 +904,8 @@ impl Store for PgStore {
     async fn create_notification(&self, notification: Notification) -> ApiResult<Notification> {
         sqlx::query(
             "INSERT INTO notifications (id, user_id, organization_id, channel, event_type, \
-             title, body, status, created_at, sent_at) \
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)",
+             title, body, status, created_at, sent_at, attempts, next_attempt_at, last_error) \
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)",
         )
         .bind(notification.id)
         .bind(notification.user_id)
@@ -888,6 +917,9 @@ impl Store for PgStore {
         .bind(&notification.status)
         .bind(notification.created_at)
         .bind(notification.sent_at)
+        .bind(notification.attempts)
+        .bind(notification.next_attempt_at)
+        .bind(&notification.last_error)
         .execute(&self.pool)
         .await
         .map_err(|e| map_error("create notification", &e))?;
@@ -901,7 +933,8 @@ impl Store for PgStore {
     ) -> ApiResult<Vec<Notification>> {
         let rows = sqlx::query(
             "SELECT id, user_id, organization_id, channel, event_type, title, body, \
-             status, created_at, sent_at FROM notifications \
+             status, created_at, sent_at, attempts, next_attempt_at, last_error \
+             FROM notifications \
              WHERE user_id = $1 AND channel = 'in_app' \
              ORDER BY created_at DESC LIMIT $2",
         )
@@ -916,8 +949,10 @@ impl Store for PgStore {
     async fn queued_email_notifications(&self, limit: i64) -> ApiResult<Vec<Notification>> {
         let rows = sqlx::query(
             "SELECT id, user_id, organization_id, channel, event_type, title, body, \
-             status, created_at, sent_at FROM notifications \
+             status, created_at, sent_at, attempts, next_attempt_at, last_error \
+             FROM notifications \
              WHERE channel = 'email' AND status = 'queued' \
+               AND (next_attempt_at IS NULL OR next_attempt_at <= now()) \
              ORDER BY created_at LIMIT $1",
         )
         .bind(limit.max(0))
@@ -928,13 +963,19 @@ impl Store for PgStore {
     }
 
     async fn update_notification(&self, notification: &Notification) -> ApiResult<()> {
-        sqlx::query("UPDATE notifications SET status = $2, sent_at = $3 WHERE id = $1")
-            .bind(notification.id)
-            .bind(&notification.status)
-            .bind(notification.sent_at)
-            .execute(&self.pool)
-            .await
-            .map_err(|e| map_error("update notification", &e))?;
+        sqlx::query(
+            "UPDATE notifications SET status = $2, sent_at = $3, attempts = $4, \
+             next_attempt_at = $5, last_error = $6 WHERE id = $1",
+        )
+        .bind(notification.id)
+        .bind(&notification.status)
+        .bind(notification.sent_at)
+        .bind(notification.attempts)
+        .bind(notification.next_attempt_at)
+        .bind(&notification.last_error)
+        .execute(&self.pool)
+        .await
+        .map_err(|e| map_error("update notification", &e))?;
         Ok(())
     }
 

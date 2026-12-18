@@ -5,6 +5,7 @@
 //! documented development fallbacks when unset, except in production where
 //! `DATABASE_URL` and a strong `JWT_SECRET` are mandatory.
 
+use std::collections::HashMap;
 use std::env;
 
 #[derive(Debug, Clone)]
@@ -22,7 +23,12 @@ pub struct AppConfig {
     pub redis_url: Option<String>,
     pub redis_key_prefix: String,
     pub storage: StorageConfig,
+    /// Sender address kept for compatibility / the log transport. When
+    /// `smtp` is configured this mirrors `smtp.from_email`.
     pub smtp_from_email: String,
+    /// `None` = SMTP unconfigured; the email outbox uses the development
+    /// log transport. Partial SMTP configuration is a startup error.
+    pub smtp: Option<SmtpConfig>,
     pub seed_demo_data: bool,
     pub rate_limit_auth_per_minute: u32,
 }
@@ -47,6 +53,192 @@ impl StorageConfig {
             && self.s3_access_key_id.is_some()
             && self.s3_secret_access_key.is_some()
     }
+}
+
+/// How the SMTP connection is encrypted (`SMTP_TLS`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SmtpTls {
+    /// Plain connection upgraded with STARTTLS (default, usually port 587).
+    StartTls,
+    /// TLS from the first byte (usually port 465).
+    Implicit,
+    /// No encryption. Only sensible for a trusted local relay; credentials
+    /// and message bodies travel in clear text.
+    None,
+}
+
+impl SmtpTls {
+    fn default_port(self) -> u16 {
+        match self {
+            Self::StartTls => 587,
+            Self::Implicit => 465,
+            Self::None => 25,
+        }
+    }
+}
+
+/// Fully validated SMTP settings (feature #10). Built only when every
+/// required `SMTP_*` variable is present; see [`parse_smtp_config`].
+#[derive(Clone)]
+pub struct SmtpConfig {
+    pub host: String,
+    pub port: u16,
+    pub username: String,
+    pub password: String,
+    pub from_email: String,
+    pub from_name: Option<String>,
+    pub tls: SmtpTls,
+}
+
+// Manual Debug so the password never lands in logs via `{:?}` on AppConfig.
+impl std::fmt::Debug for SmtpConfig {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("SmtpConfig")
+            .field("host", &self.host)
+            .field("port", &self.port)
+            .field("username", &self.username)
+            .field("password", &"[redacted]")
+            .field("from_email", &self.from_email)
+            .field("from_name", &self.from_name)
+            .field("tls", &self.tls)
+            .finish()
+    }
+}
+
+/// Variables that switch SMTP on. `SMTP_FROM_EMAIL` / `SMTP_FROM_NAME`
+/// alone only set the sender identity (the historical behaviour) and keep
+/// the development log transport; setting any of these requires the full
+/// required set, otherwise startup fails naming what is missing.
+const SMTP_TRIGGER_VARS: [&str; 6] = [
+    "SMTP_HOST",
+    "SMTP_PORT",
+    "SMTP_USERNAME",
+    "SMTP_USER",
+    "SMTP_PASSWORD",
+    "SMTP_TLS",
+];
+
+fn smtp_value<'a, S: std::hash::BuildHasher>(
+    vars: &'a HashMap<&str, String, S>,
+    name: &str,
+) -> Option<&'a str> {
+    vars.get(name)
+        .map(|v| v.trim())
+        .filter(|v| !v.is_empty() && *v != "change-me")
+}
+
+fn looks_like_email(value: &str) -> bool {
+    let mut parts = value.split('@');
+    matches!(
+        (parts.next(), parts.next(), parts.next()),
+        (Some(local), Some(domain), None)
+            if !local.is_empty()
+                && domain.contains('.')
+                && !domain.starts_with('.')
+                && !domain.ends_with('.')
+    ) && !value.chars().any(|c| c.is_whitespace() || c.is_control())
+}
+
+/// Parse and validate SMTP settings from raw environment values.
+///
+/// Returns `Ok(None)` when SMTP is unconfigured (development log
+/// transport), `Ok(Some(_))` for a complete configuration, and `Err`
+/// naming every missing/invalid variable for a partial one.
+pub fn parse_smtp_config<S: std::hash::BuildHasher>(
+    vars: &HashMap<&str, String, S>,
+) -> Result<Option<SmtpConfig>, String> {
+    if !SMTP_TRIGGER_VARS
+        .iter()
+        .any(|name| smtp_value(vars, name).is_some())
+    {
+        return Ok(None);
+    }
+
+    let host = smtp_value(vars, "SMTP_HOST");
+    // SMTP_USERNAME is canonical; SMTP_USER is accepted as an alias.
+    let username = smtp_value(vars, "SMTP_USERNAME").or_else(|| smtp_value(vars, "SMTP_USER"));
+    let password = smtp_value(vars, "SMTP_PASSWORD");
+    let from_email = smtp_value(vars, "SMTP_FROM_EMAIL");
+
+    let mut missing: Vec<&str> = Vec::new();
+    if host.is_none() {
+        missing.push("SMTP_HOST");
+    }
+    if username.is_none() {
+        missing.push("SMTP_USERNAME (or SMTP_USER)");
+    }
+    if password.is_none() {
+        missing.push("SMTP_PASSWORD");
+    }
+    if from_email.is_none() {
+        missing.push("SMTP_FROM_EMAIL");
+    }
+    if !missing.is_empty() {
+        return Err(format!(
+            "partial SMTP configuration: missing {}; set all of SMTP_HOST, \
+             SMTP_USERNAME, SMTP_PASSWORD and SMTP_FROM_EMAIL, or unset every \
+             SMTP_* variable to use the development log transport; see .env.example",
+            missing.join(", ")
+        ));
+    }
+    // All four are present after the check above.
+    let (Some(host), Some(username), Some(password), Some(from_email)) =
+        (host, username, password, from_email)
+    else {
+        return Err("partial SMTP configuration".to_owned());
+    };
+
+    if host.chars().any(|c| c.is_whitespace() || c.is_control()) {
+        return Err(format!(
+            "environment variable SMTP_HOST has an invalid value: {host:?}"
+        ));
+    }
+    if !looks_like_email(from_email) {
+        return Err(format!(
+            "environment variable SMTP_FROM_EMAIL has an invalid value: {from_email:?}"
+        ));
+    }
+
+    let tls = match smtp_value(vars, "SMTP_TLS") {
+        None => SmtpTls::StartTls,
+        Some(raw) => match raw.to_ascii_lowercase().as_str() {
+            "starttls" => SmtpTls::StartTls,
+            "implicit" => SmtpTls::Implicit,
+            "none" => SmtpTls::None,
+            _ => {
+                return Err(format!(
+                    "environment variable SMTP_TLS has an invalid value: {raw:?}; \
+                     expected starttls, implicit or none"
+                ))
+            }
+        },
+    };
+
+    let port = match smtp_value(vars, "SMTP_PORT") {
+        None => tls.default_port(),
+        Some(raw) => match raw.parse::<u16>() {
+            Ok(port) if port > 0 => port,
+            _ => {
+                return Err(format!(
+                    "environment variable SMTP_PORT has an invalid value: {raw:?}"
+                ))
+            }
+        },
+    };
+
+    Ok(Some(SmtpConfig {
+        host: host.to_owned(),
+        port,
+        username: username.to_owned(),
+        // Passwords may legitimately contain spaces; keep the raw value.
+        password: vars
+            .get("SMTP_PASSWORD")
+            .cloned()
+            .unwrap_or_else(|| password.to_owned()),
+        from_email: from_email.to_owned(),
+        from_name: smtp_value(vars, "SMTP_FROM_NAME").map(str::to_owned),
+        tls,
+    }))
 }
 
 fn required(name: &str) -> Result<String, String> {
@@ -94,6 +286,26 @@ impl AppConfig {
             );
         }
 
+        let smtp_vars: HashMap<&str, String> = [
+            "SMTP_HOST",
+            "SMTP_PORT",
+            "SMTP_USERNAME",
+            "SMTP_USER",
+            "SMTP_PASSWORD",
+            "SMTP_FROM_EMAIL",
+            "SMTP_FROM_NAME",
+            "SMTP_TLS",
+        ]
+        .into_iter()
+        .filter_map(|name| optional(name).map(|value| (name, value)))
+        .collect();
+        let smtp = parse_smtp_config(&smtp_vars)?;
+        let smtp_from_email = smtp
+            .as_ref()
+            .map(|smtp| smtp.from_email.clone())
+            .or_else(|| optional("SMTP_FROM_EMAIL"))
+            .unwrap_or_else(|| "no-reply@example.com".to_owned());
+
         Ok(Self {
             app_env,
             host: optional("BACKEND_HOST").unwrap_or_else(|| "127.0.0.1".to_owned()),
@@ -117,8 +329,8 @@ impl AppConfig {
                 presigned_ttl_seconds: parse_or("S3_PRESIGNED_URL_TTL_SECONDS", 900_u64)?,
                 max_upload_bytes: parse_or("MEDIA_MAX_UPLOAD_BYTES", 25 * 1024 * 1024_u64)?,
             },
-            smtp_from_email: optional("SMTP_FROM_EMAIL")
-                .unwrap_or_else(|| "no-reply@example.com".to_owned()),
+            smtp_from_email,
+            smtp,
             seed_demo_data: optional("SEED_DEMO_DATA").is_some_and(|v| v == "true"),
             rate_limit_auth_per_minute: parse_or("RATE_LIMIT_AUTH_PER_MINUTE", 30_u32)?,
         })
@@ -152,6 +364,7 @@ impl AppConfig {
                 max_upload_bytes: 25 * 1024 * 1024,
             },
             smtp_from_email: "no-reply@example.com".to_owned(),
+            smtp: None,
             seed_demo_data: false,
             rate_limit_auth_per_minute: 10_000,
         }
@@ -161,6 +374,104 @@ impl AppConfig {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn smtp_vars(pairs: &[(&'static str, &str)]) -> HashMap<&'static str, String> {
+        pairs
+            .iter()
+            .map(|(name, value)| (*name, (*value).to_owned()))
+            .collect()
+    }
+
+    #[test]
+    fn smtp_unconfigured_uses_log_transport() {
+        assert!(parse_smtp_config(&HashMap::new())
+            .expect("empty is valid")
+            .is_none());
+        // Sender identity alone (historical config) stays unconfigured.
+        let vars = smtp_vars(&[("SMTP_FROM_EMAIL", "no-reply@wedding.example.vn")]);
+        assert!(parse_smtp_config(&vars).expect("from only").is_none());
+        // Placeholder credentials from .env.example count as unset.
+        let vars = smtp_vars(&[
+            ("SMTP_USERNAME", "change-me"),
+            ("SMTP_PASSWORD", "change-me"),
+        ]);
+        assert!(parse_smtp_config(&vars).expect("placeholders").is_none());
+    }
+
+    #[test]
+    fn smtp_partial_config_names_missing_vars() {
+        let vars = smtp_vars(&[("SMTP_HOST", "smtp.example.vn")]);
+        let err = parse_smtp_config(&vars).expect_err("partial must fail");
+        assert!(err.contains("SMTP_USERNAME"), "{err}");
+        assert!(err.contains("SMTP_PASSWORD"), "{err}");
+        assert!(err.contains("SMTP_FROM_EMAIL"), "{err}");
+        assert!(!err.contains("missing SMTP_HOST"), "{err}");
+    }
+
+    #[test]
+    fn smtp_full_config_defaults_starttls_587() {
+        let vars = smtp_vars(&[
+            ("SMTP_HOST", "smtp.example.vn"),
+            ("SMTP_USER", "mailer"), // alias accepted
+            ("SMTP_PASSWORD", "secret"),
+            ("SMTP_FROM_EMAIL", "no-reply@wedding.example.vn"),
+            ("SMTP_FROM_NAME", "Wedding Hub"),
+        ]);
+        let smtp = parse_smtp_config(&vars)
+            .expect("valid")
+            .expect("configured");
+        assert_eq!(smtp.host, "smtp.example.vn");
+        assert_eq!(smtp.port, 587);
+        assert_eq!(smtp.username, "mailer");
+        assert_eq!(smtp.tls, SmtpTls::StartTls);
+        assert_eq!(smtp.from_name.as_deref(), Some("Wedding Hub"));
+        assert!(
+            !format!("{smtp:?}").contains("secret"),
+            "debug redacts password"
+        );
+    }
+
+    #[test]
+    fn smtp_tls_modes_and_default_ports() {
+        for (raw, tls, port) in [
+            ("implicit", SmtpTls::Implicit, 465),
+            ("NONE", SmtpTls::None, 25),
+            ("starttls", SmtpTls::StartTls, 587),
+        ] {
+            let vars = smtp_vars(&[
+                ("SMTP_HOST", "smtp.example.vn"),
+                ("SMTP_USERNAME", "mailer"),
+                ("SMTP_PASSWORD", "secret"),
+                ("SMTP_FROM_EMAIL", "no-reply@wedding.example.vn"),
+                ("SMTP_TLS", raw),
+            ]);
+            let smtp = parse_smtp_config(&vars).expect("valid").expect("set");
+            assert_eq!(smtp.tls, tls, "{raw}");
+            assert_eq!(smtp.port, port, "{raw}");
+        }
+    }
+
+    #[test]
+    fn smtp_invalid_values_are_rejected() {
+        let base = [
+            ("SMTP_HOST", "smtp.example.vn"),
+            ("SMTP_USERNAME", "mailer"),
+            ("SMTP_PASSWORD", "secret"),
+            ("SMTP_FROM_EMAIL", "no-reply@wedding.example.vn"),
+        ];
+        for (name, value) in [
+            ("SMTP_TLS", "ssl"),
+            ("SMTP_PORT", "0"),
+            ("SMTP_PORT", "not-a-port"),
+            ("SMTP_FROM_EMAIL", "not-an-email"),
+            ("SMTP_HOST", "bad host"),
+        ] {
+            let mut vars = smtp_vars(&base);
+            vars.insert(name, value.to_owned());
+            let err = parse_smtp_config(&vars).expect_err("invalid must fail");
+            assert!(err.contains(name), "{name}={value}: {err}");
+        }
+    }
 
     #[test]
     fn missing_jwt_secret_fails_fast() {

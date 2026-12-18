@@ -8,6 +8,7 @@ pub mod booking;
 pub mod cache;
 pub mod config;
 pub mod error;
+pub mod growth;
 pub mod lunar;
 pub mod marketplace;
 pub mod media;

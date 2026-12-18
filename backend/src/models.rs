@@ -145,6 +145,15 @@ pub struct Notification {
     pub status: String,
     pub created_at: DateTime<Utc>,
     pub sent_at: Option<DateTime<Utc>>,
+    /// Email outbox delivery attempts made so far (migration 0007).
+    #[serde(default)]
+    pub attempts: i32,
+    /// Earliest time the next email delivery attempt is due; `None` = due now.
+    #[serde(default)]
+    pub next_attempt_at: Option<DateTime<Utc>>,
+    /// Last delivery error (single line, truncated); `None` after success.
+    #[serde(default)]
+    pub last_error: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

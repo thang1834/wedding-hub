@@ -81,6 +81,7 @@ pub trait Store: Send + Sync {
         user_id: Uuid,
         limit: i64,
     ) -> ApiResult<Vec<Notification>>;
+    /// Queued email rows that are due now (`next_attempt_at` null or past).
     async fn queued_email_notifications(&self, limit: i64) -> ApiResult<Vec<Notification>>;
     async fn update_notification(&self, notification: &Notification) -> ApiResult<()>;
     async fn create_audit_entry(&self, entry: AuditEntry) -> ApiResult<()>;
@@ -534,13 +535,19 @@ impl Store for MemoryStore {
     }
 
     async fn queued_email_notifications(&self, limit: i64) -> ApiResult<Vec<Notification>> {
+        // Only due rows: a future `next_attempt_at` (retry backoff) waits.
+        let now = chrono::Utc::now();
         let mut items: Vec<_> = self
             .data
             .read()
             .await
             .notifications
             .values()
-            .filter(|n| n.channel == "email" && n.status == "queued")
+            .filter(|n| {
+                n.channel == "email"
+                    && n.status == "queued"
+                    && n.next_attempt_at.is_none_or(|due| due <= now)
+            })
             .cloned()
             .collect();
         items.sort_by_key(|n| n.created_at);

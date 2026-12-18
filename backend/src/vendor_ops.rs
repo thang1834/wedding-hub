@@ -1019,6 +1019,7 @@ async fn create_staff(
     Json(body): Json<Value>,
 ) -> ApiResult<Response> {
     require_org_roles(&principal, org_id, MANAGERS)?;
+    crate::growth::ensure_plan_capacity(&state, org_id, "staff").await?;
     require_fields(&body, &["displayName"])?;
     require_enum(
         &body,
