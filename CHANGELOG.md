@@ -11,6 +11,23 @@ bản bắt đầu từ **1.0.0** (khởi tạo tài liệu); từ GĐ0 các m�
 
 ### Added
 
+- Tiếp tục code sau GĐ5 (18/12/2026, chưa deploy production;
+  #101/#103/#108/#110 vẫn mở vì phần còn lại phụ thuộc bên
+  ngoài): Web Push máy chủ (VAPID env, ký ES256 RFC 8292, mã hóa
+  RFC 8291 byte-exact theo vector Appendix A, tuỳ chọn thông báo
+  kênh × nhóm lưu bền, worker thử lại/dọn subscription 410, sinh
+  cặp khóa quản trị trả một lần — chưa kiểm chứng dịch vụ push
+  thật); client Zalo OA + job đồng bộ thử lại (chưa token thật),
+  liên kết thêm-vào-lịch, xuất kế toán CSV/XML kiểu MISA; tên
+  miền riêng máy trạng thái + xác thực TXT DNS-over-HTTPS +
+  định tuyến Host (ACME/TLS chưa nối, `tls_pending` trung thực);
+  yêu cầu bảo hiểm khóa đối tác cấp phép, không bịa báo giá;
+  nhắc hold sắp hết hạn 6h/1h; PDF nhúng DejaVu subset giữ dấu
+  tiếng Việt; import XLSX phía trình duyệt, quét QR camera với
+  fallback dán link; khung Tauri 2 `apps/desktop/` + workflow
+  desktop thủ công (chưa ký/store); bản demo tĩnh GitHub Pages
+  (demo mode, banner dữ liệu mẫu, base `/wedding-hub/`, workflow
+  `pages.yml` — repo Private, bật Pages/public do chủ repo quyết).
 - GĐ5 tăng trưởng nền tảng (tính năng 95–112) + SMTP thật cho #10,
   chưa triển khai production. Giá gói thuê bao, hoa hồng giới
   thiệu, giá bấm quảng cáo và tỷ lệ đồng tài trợ là **mặc định giả

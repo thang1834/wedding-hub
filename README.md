@@ -12,7 +12,7 @@ sự kiện → dữ liệu giá và nhu cầu cho lần bán tiếp theo.
 > + GĐ4 vận hành nhà cung cấp + GĐ5 tăng trưởng/đối tác/AI cục bộ/
 > PWA/API (tính năng 1–112, trừ các phần phụ thuộc đối tác/hạ tầng
 > ngoài ghi rõ bên dưới) đã triển khai mã nguồn.** Backend Rust
-> Axum (`backend/`, migration PostgreSQL 0001–0007) và web Nuxt 4
+> Axum (`backend/`, migration PostgreSQL 0001–0008) và web Nuxt 4
 > (`apps/web/`): hồ sơ cưới nhiều lễ, mời gia đình với quyền theo phần
 > (ngân sách/sổ mừng ẩn mặc định), checklist theo vùng miền/tôn giáo/quy
 > mô tự dời hạn khi đổi ngày, ngân sách hai nhà, khách mời theo hộ + nhập
@@ -87,6 +87,31 @@ sự kiện → dữ liệu giá và nhu cầu cho lần bán tiếp theo.
 > hồng trong code là **mặc định giả định chờ chủ dự án chốt**, cấu hình
 > được theo nhà cung cấp; địa bàn mở đầu, mô hình kiếm tiền và giá vẫn
 > chưa chốt; dữ liệu demo gắn nhãn demo, không phải số liệu thật.
+>
+> **Tiếp tục code 18/12/2026 (chưa deploy production):** Web Push
+> thật phía máy chủ (VAPID `VAPID_PUBLIC_KEY/PRIVATE_KEY/SUBJECT`,
+> ký ES256 RFC 8292 + mã hóa RFC 8291 kiểm chứng byte-exact theo
+> vector chuẩn, tuỳ chọn thông báo theo kênh × nhóm, worker gửi
+> thử lại, dọn subscription hết hạn — chưa kiểm chứng dịch vụ
+> push thật); client Zalo OA gửi tin CS + job đồng bộ thử lại
+> (chưa có token thật, vẫn `configured_unverified`), liên kết
+> thêm-vào-lịch Google/Outlook/Apple, xuất kế toán CSV/XML kiểu
+> MISA; tên miền riêng có máy trạng thái + xác thực TXT qua
+> DNS-over-HTTPS + định tuyến theo Host (ACME/TLS chưa nối, dừng
+> ở `tls_pending`); luồng yêu cầu bảo hiểm khóa cứng đối tác được
+> cấp phép, không bịa báo giá; nhắc hold sắp hết hạn trước 6h/1h;
+> PDF xuất nhúng font DejaVu subset giữ nguyên dấu tiếng Việt;
+> import XLSX phía trình duyệt, quét QR bằng camera
+> (BarcodeDetector, fallback dán link); khung Tauri 2 ở
+> `apps/desktop/` (chưa ký, chưa lên store). **Bản demo tạm
+> GitHub Pages:** workflow `.github/workflows/pages.yml` build
+> tĩnh demo mode (banner "Bản demo — dữ liệu mẫu, chưa deploy
+> chính thức", dữ liệu mẫu gắn nhãn, base `/wedding-hub/`) để
+> xem giao diện tại `https://thang1834.github.io/wedding-hub/`
+> khi Pages được bật — repo đang Private nên Pages có thể cần
+> gói/trạng thái public do chủ repo quyết, workflow không tự đổi
+> visibility; demo không có backend, trang cần đăng nhập hiện
+> thông báo demo thay vì lỗi.
 
 ## Năm phía của nền tảng
 
