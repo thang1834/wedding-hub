@@ -3334,15 +3334,32 @@ async fn run_reminders(
     } else {
         7
     };
-    let deadlines = upcoming_deadlines(&state, project_id, within_days).await?;
-    let sent: HashSet<String> = list_payloads(&state, REMINDER_LOGS, project_id)
+    let (created_count, skipped) =
+        run_reminders_for_project(&state, &access, project_id, within_days).await?;
+    Ok(ok(
+        &request_id.0,
+        json!({ "created": created_count, "skipped": skipped }),
+    ))
+}
+
+/// Send due-deadline reminders for one project through the notification
+/// outbox, deduped per deadline+due date. Used by the manual endpoint
+/// and the background worker (feature #28).
+async fn run_reminders_for_project(
+    state: &AppState,
+    access: &Access,
+    project_id: Uuid,
+    within_days: i64,
+) -> ApiResult<(i64, i64)> {
+    let deadlines = upcoming_deadlines(state, project_id, within_days).await?;
+    let sent: HashSet<String> = list_payloads(state, REMINDER_LOGS, project_id)
         .await?
         .iter()
         .filter_map(|log| s(log, "dedupeKey").map(str::to_owned))
         .collect();
     // Recipients: owner + active members who can see the checklist.
     let mut recipients = vec![uuid_of(&access.project.payload, "ownerUserId")];
-    for member in list_entities(&state, MEMBERS, project_id).await? {
+    for member in list_entities(state, MEMBERS, project_id).await? {
         if s(&member.payload, "status").unwrap_or("active") == "active" {
             recipients.push(uuid_of(&member.payload, "userId"));
         }
@@ -3361,7 +3378,7 @@ async fn run_reminders(
         }
         for recipient in recipients.iter().flatten() {
             notifications::notify(
-                &state,
+                state,
                 *recipient,
                 None,
                 "planning_reminder",
@@ -3373,7 +3390,7 @@ async fn run_reminders(
             .await?;
         }
         create_entity(
-            &state,
+            state,
             REMINDER_LOGS,
             project_id,
             json!({ "dedupeKey": dedupe_key, "sentAt": Utc::now() }),
@@ -3381,10 +3398,41 @@ async fn run_reminders(
         .await?;
         created_count += 1;
     }
-    Ok(ok(
-        &request_id.0,
-        json!({ "created": created_count, "skipped": skipped }),
-    ))
+    Ok((created_count, skipped))
+}
+
+/// Background reminder worker (feature #28): every 6 hours, scan all
+/// wedding projects and notify owners/members about deadlines due
+/// within 7 days. Dedupe logs make restarts and overlaps harmless.
+pub fn spawn_reminder_worker(state: AppState) {
+    tokio::spawn(async move {
+        let mut interval = tokio::time::interval(std::time::Duration::from_hours(6));
+        loop {
+            interval.tick().await;
+            let projects = match state.store.planning_entities_all(PROJECTS).await {
+                Ok(projects) => projects,
+                Err(error) => {
+                    tracing::warn!(%error, "reminder worker could not list projects");
+                    continue;
+                }
+            };
+            for project in projects {
+                if b(&project.payload, "deleted") {
+                    continue;
+                }
+                let Some(owner_id) = uuid_of(&project.payload, "ownerUserId") else {
+                    continue;
+                };
+                if let Ok(access) = load_access(&state, project.id, owner_id).await {
+                    if let Err(error) =
+                        run_reminders_for_project(&state, &access, project.id, 7).await
+                    {
+                        tracing::warn!(%error, project_id = %project.id, "reminder run failed");
+                    }
+                }
+            }
+        }
+    });
 }
 
 async fn record_checkin(

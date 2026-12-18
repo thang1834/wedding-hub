@@ -55,6 +55,7 @@ async fn main() {
     }
 
     notifications::spawn_worker(state.clone());
+    wedding_hub_backend::planning::spawn_reminder_worker(state.clone());
 
     let address = format!("{}:{}", config.host, config.port);
     let listener = match tokio::net::TcpListener::bind(&address).await {
