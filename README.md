@@ -9,8 +9,9 @@ sự kiện → dữ liệu giá và nhu cầu cho lần bán tiếp theo.
 
 > **Trạng thái hiện tại (18/12/2026): GĐ0 nền tảng + GĐ1 cặp đôi lập kế
 > hoạch/thiệp/RSVP + GĐ2 marketplace + GĐ3 đặt lịch/hợp đồng/thanh toán
+> + GĐ4 vận hành nhà cung cấp
 > (tính năng 1–72) đã triển khai mã nguồn.** Backend Rust
-> Axum (`backend/`, migration PostgreSQL 0001–0005) và web Nuxt 4
+> Axum (`backend/`, migration PostgreSQL 0001–0006) và web Nuxt 4
 > (`apps/web/`): hồ sơ cưới nhiều lễ, mời gia đình với quyền theo phần
 > (ngân sách/sổ mừng ẩn mặc định), checklist theo vùng miền/tôn giáo/quy
 > mô tự dời hạn khi đổi ngày, ngân sách hai nhà, khách mời theo hộ + nhập
@@ -38,8 +39,21 @@ sự kiện → dữ liệu giá và nhu cầu cho lần bán tiếp theo.
 > theo dõi nhà cung cấp (#33). Cặp đôi chuyển khoản thẳng cho nhà cung
 > cấp, nền tảng không giữ tiền. **Chưa triển khai production**; thông
 > báo email vẫn ở outbox, chưa nối SMTP thật (#10 còn mở). Phiên bản bắt
-> đầu từ **1.0.0**; giai đoạn tiếp theo là **GĐ4** (vận hành nhà cung
-> cấp, tính năng 73–94). Tỷ lệ cọc, thời hạn hold, bậc hoàn tiền và hoa
+> đầu từ **1.0.0**; GĐ4 vận hành nhà cung cấp (tính năng 73–94) đã có:
+> CRM pipeline tích hợp lead RFQ, lịch vận hành chung, nhân sự/freelancer
+> đồng bộ tài nguyên đặt lịch, phân công ekip, ca làm/nghỉ phép/chấm
+> công, lương khoán/hoa hồng theo quy tắc nhà cung cấp tự cấu hình + kỳ
+> lương/phiếu đầu vào (đảo ngược khi booking hủy), tồn kho váy/thiết bị
+> theo serial với fitting/giao-trả/ký quỹ/giặt ủi-bảo trì chặn cho thuê,
+> quy trình studio (buổi chụp, checklist ingest/sao lưu/checksum,
+> gallery proofing link riêng có hạn với giới hạn chọn ảnh và giá ảnh
+> thêm cấu hình, retouch nhiều vòng, album, giao file có hạn/lưu trữ),
+> nhà hàng (sảnh, bốn loại số bàn đồng bộ RSVP, thử món, BEO), makeup
+> theo khuôn mặt, xe cưới tính phát sinh km/giờ, tráp/lễ vật + đội bê
+> tráp, việc nội bộ/bàn giao, báo cáo từ dữ liệu thật, mẫu có phiên
+> bản, chuyển tài nguyên giữa chi nhánh và nhập dữ liệu xem trước
+> lỗi/trùng. Giai đoạn tiếp theo là **GĐ5** (tăng trưởng/đối tác/AI/
+> mobile/API, tính năng 95–112). Tỷ lệ cọc, thời hạn hold, bậc hoàn tiền và hoa
 > hồng trong code là **mặc định giả định chờ chủ dự án chốt**, cấu hình
 > được theo nhà cung cấp; địa bàn mở đầu, mô hình kiếm tiền và giá vẫn
 > chưa chốt; dữ liệu demo gắn nhãn demo, không phải số liệu thật.

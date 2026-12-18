@@ -11,6 +11,54 @@ bản bắt đầu từ **1.0.0** (khởi tạo tài liệu); từ GĐ0 các m�
 
 ### Added
 
+- GĐ4 vận hành nhà cung cấp (tính năng 73–94), chưa triển khai
+  production; mọi mức lương khoán/hoa hồng, giá ảnh thêm, đơn giá
+  phát sinh km/giờ và ký quỹ là **cấu hình nhà cung cấp tự nhập**,
+  không phải chuẩn thị trường:
+  - CRM pipeline tích hợp lead RFQ GĐ2 (nguồn, ngày cưới, ngân sách,
+    trạng thái, lý do mất bắt buộc, phân công sale, chặn trùng
+    khách/ngày cưới để chống tranh chấp nguồn) và chuyển lead thành
+    báo giá (#73); lịch vận hành chung gom booking, fitting, thử
+    makeup/món, ca làm, buổi chụp và việc nội bộ (#74).
+  - Nhân sự/freelancer nhiều vai, kỹ năng, khu vực, giới hạn ca và
+    nghỉ tối thiểu, đồng bộ tài nguyên GĐ3 (#75); phân công ekip theo
+    booking mời–xác nhận–từ chối–thay thế–hoàn thành–vắng với chặn
+    trùng giờ/nghỉ phép (#76); ca làm chặn quá giới hạn ngày và nghỉ
+    ngắn, nghỉ phép duyệt ghi blackout, chấm công tính OT theo ca
+    (#77); quy tắc khoán theo việc/% booking/theo ca, kỳ lương khóa
+    sinh phiếu đầu vào và đảo ngược khi booking hủy, xuất CSV (#78).
+  - Tồn kho váy/áo dài/vest và thiết bị/decor/vỏ tráp theo serial,
+    chi nhánh, lịch sử trạng thái (#79, #81); fitting, giao/trả váy
+    kèm ký quỹ và đặt chỗ nguyên tử trên tài nguyên, kiểm tra hư hỏng
+    khấu trừ có ảnh bằng chứng và không vượt ký quỹ, trạng thái
+    giặt/sửa/bảo trì chặn cho thuê (#80); thuê thiết bị giao–nhận–thu
+    hồi với checklist/ký quỹ (#81).
+  - Studio: buổi chụp/shot list và cổng checklist ingest–sao lưu–
+    checksum trước proofing (#82); gallery proofing link riêng có
+    hạn, watermark, chọn ảnh/ghi chú từng ảnh, giới hạn cứng và giá
+    ảnh thêm cấu hình (#83); retouch nhiều vòng, album có phiên bản
+    duyệt trước in, giao file có hạn tải và chính sách lưu trữ (#84).
+  - Nhà hàng: sảnh/ca, thực đơn, thử món, số bàn tối thiểu/dự kiến/
+    bảo đảm/dự phòng/thực tế với bất biến kiểm tra và đồng bộ từ kịch
+    bản RSVP (#85); BEO tự làm mới số bàn/thực đơn/phát sinh đã xác
+    nhận/ekip mỗi lần đọc (#86). Makeup theo từng khuôn mặt chặn
+    trùng artist, thử tone/dị ứng/sản phẩm (#87); xe cưới lộ trình/
+    tài xế/biển số và phát sinh km/giờ theo đơn giá cấu hình (#88);
+    bộ tráp theo vùng miền, giao nhận/thu hồi vỏ kèm ảnh nghiệm thu,
+    đội bê tráp (#89).
+  - Việc nội bộ gắn booking, nhắc hạn qua lịch vận hành và bàn giao
+    hàng loạt khi nhân viên nghỉ (#90); báo cáo doanh thu/công nợ/tài
+    nguyên/sale/nhân sự/tồn kho từ dữ liệu thật theo chi nhánh, xuất
+    CSV (#91); mẫu báo giá/hợp đồng/kịch bản/checklist có phiên bản
+    và render biến (#92); điều chuyển váy/thiết bị/nhân sự giữa chi
+    nhánh có lịch/người chịu trách nhiệm (#93); nhập khách/nhân sự/
+    tồn kho/dịch vụ từ CSV/bảng tính với xem trước lỗi/trùng, không
+    ghi đè im lặng (#94).
+  - Giao diện: trang vận hành nhà cung cấp theo tab (CRM, lịch, nhân
+    sự & lương, kho, studio, nhà hàng & BEO, makeup/xe/tráp,
+    việc/báo cáo/mẫu/nhập dữ liệu) và trang gallery chọn ảnh cho cặp
+    đôi qua link riêng.
+
 - GĐ3 đặt lịch, hợp đồng, thanh toán, hoàn tiền, hoa hồng (tính năng
   53–72, kèm đóng #33/#42), chưa triển khai production:
   - Tài nguyên khan hiếm (nhân sự/sảnh/phòng studio/váy/xe/thiết bị)
