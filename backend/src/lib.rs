@@ -22,6 +22,7 @@ pub mod routes;
 pub mod seed_data;
 pub mod state;
 pub mod store;
+pub mod vendor_ops;
 
 pub use routes::build_app;
 pub use state::AppState;
