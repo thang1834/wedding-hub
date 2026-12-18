@@ -6,6 +6,9 @@ export default defineNuxtConfig({
   routeRules: {
     // The dashboard needs the client-side session, so it renders as SPA.
     '/bang-dieu-khien': { ssr: false },
+    // The couple planning area is behind the client-side session too.
+    '/ke-hoach': { ssr: false },
+    '/ke-hoach/**': { ssr: false },
   },
   runtimeConfig: {
     public: {

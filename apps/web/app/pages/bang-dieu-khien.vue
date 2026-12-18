@@ -2,10 +2,9 @@
 import { z } from 'zod';
 import type { AppNotification, Organization } from '~/types/api';
 
-// Dashboard shell (SPA, auth-guarded). GĐ0 scope: profile greeting,
-// organization memberships, create-organization and notifications.
-// Couple planning tools (checklist/guests/invitation) are GĐ1 and shown
-// as honest empty states, never with placeholder data.
+// Dashboard shell (SPA, auth-guarded): profile greeting, couple
+// planning entry (GĐ1), organization memberships, create-organization
+// and notifications.
 definePageMeta({ middleware: 'auth' });
 useSeoMeta({ title: 'Bảng điều khiển', robots: 'noindex' });
 
@@ -129,21 +128,24 @@ function formatDateTime(iso?: string): string {
   }).format(date);
 }
 
-const upcomingFeatures = [
+const planningFeatures = [
   {
     icon: 'i-lucide-list-checks',
-    title: 'Checklist cưới',
-    text: 'Việc cần làm theo nghi lễ và vùng miền, kèm hạn chót và người phụ trách.',
+    title: 'Checklist & ngân sách',
+    text: 'Việc cần làm theo nghi lễ/vùng miền, ngân sách theo bên chi trả và sổ tiền mừng.',
+    to: '/ke-hoach',
   },
   {
     icon: 'i-lucide-users',
-    title: 'Khách mời & RSVP',
-    text: 'Danh sách khách theo hộ, xác nhận tham dự theo từng lễ.',
+    title: 'Khách mời & sơ đồ bàn',
+    text: 'Danh sách khách theo hộ, xác nhận tham dự theo từng lễ và xếp bàn tiệc.',
+    to: '/ke-hoach',
   },
   {
     icon: 'i-lucide-mail-heart',
-    title: 'Thiệp online',
-    text: 'Thiệp và website cưới gửi qua Zalo, khách mở không cần tài khoản.',
+    title: 'Trang cưới & thiệp online',
+    text: 'Website cưới và link thiệp riêng cho từng hộ khách, gửi qua Zalo không cần tài khoản.',
+    to: '/ke-hoach',
   },
 ];
 </script>
@@ -154,7 +156,7 @@ const upcomingFeatures = [
       Xin chào{{ auth.user ? `, ${auth.user.displayName}` : '' }}
     </h1>
     <p class="mt-1 text-(--wh-text-muted)">
-      Bảng điều khiển Wedding Hub — giai đoạn nền tảng.
+      Bảng điều khiển Wedding Hub — kế hoạch cưới cho cặp đôi và tổ chức nhà cung cấp.
     </p>
 
     <UAlert
@@ -304,22 +306,30 @@ const upcomingFeatures = [
         </p>
       </section>
 
-      <!-- Upcoming couple tools (GĐ1) -->
-      <section aria-labelledby="sap-mo-heading" class="mt-10">
-        <h2 id="sap-mo-heading" class="text-xl font-bold">
-          Sắp mở cho cặp đôi (giai đoạn tiếp theo)
-        </h2>
+      <!-- Couple planning (GĐ1) -->
+      <section aria-labelledby="ke-hoach-heading" class="mt-10">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <h2 id="ke-hoach-heading" class="text-xl font-bold">
+            Kế hoạch cưới cho cặp đôi
+          </h2>
+          <UButton to="/ke-hoach" color="primary" size="sm">
+            Mở kế hoạch cưới của tôi
+          </UButton>
+        </div>
         <div class="mt-4 grid gap-4 sm:grid-cols-3">
-          <article
-            v-for="feature in upcomingFeatures"
+          <NuxtLink
+            v-for="feature in planningFeatures"
             :key="feature.title"
-            class="rounded-2xl border border-dashed border-(--wh-border) bg-(--wh-surface-muted) p-5"
+            :to="feature.to"
+            class="rounded-2xl border border-(--wh-border) bg-(--wh-surface) p-5 transition hover:border-(--wh-brand)"
           >
-            <UIcon :name="feature.icon" class="size-7 text-(--wh-text-muted)" aria-hidden="true" />
+            <UIcon :name="feature.icon" class="size-7 text-(--wh-brand)" aria-hidden="true" />
             <h3 class="mt-3 font-semibold">{{ feature.title }}</h3>
             <p class="mt-1 text-sm text-(--wh-text-muted)">{{ feature.text }}</p>
-            <UBadge color="neutral" variant="soft" class="mt-3">Sắp ra mắt</UBadge>
-          </article>
+            <span class="mt-3 inline-block text-sm font-medium text-(--wh-brand)">
+              Bắt đầu →
+            </span>
+          </NuxtLink>
         </div>
       </section>
     </template>

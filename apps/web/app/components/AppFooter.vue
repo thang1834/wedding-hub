@@ -20,6 +20,7 @@ const year = new Date().getFullYear();
         <p class="font-semibold">Khám phá</p>
         <ul class="mt-2 space-y-1 text-sm text-(--wh-text-muted)">
           <li><NuxtLink to="/danh-muc" class="hover:text-(--wh-brand)">Danh mục dịch vụ cưới</NuxtLink></li>
+          <li><NuxtLink to="/ke-hoach" class="hover:text-(--wh-brand)">Kế hoạch cưới cho cặp đôi</NuxtLink></li>
           <li><NuxtLink to="/dang-ky" class="hover:text-(--wh-brand)">Tạo tài khoản</NuxtLink></li>
           <li><NuxtLink to="/dang-nhap" class="hover:text-(--wh-brand)">Đăng nhập</NuxtLink></li>
         </ul>
@@ -27,8 +28,9 @@ const year = new Date().getFullYear();
       <div>
         <p class="font-semibold">Giai đoạn hiện tại</p>
         <p class="mt-2 text-sm text-(--wh-text-muted)">
-          Giai đoạn nền tảng: tài khoản, tổ chức và danh mục dịch vụ. Kế hoạch
-          cưới, khách mời và thiệp online sẽ mở ở giai đoạn tiếp theo.
+          Đã mở kế hoạch cưới cho cặp đôi: checklist, ngân sách, khách mời,
+          sơ đồ bàn, trang cưới và thiệp online. Marketplace nhà cung cấp sẽ
+          mở ở giai đoạn tiếp theo.
         </p>
       </div>
     </div>

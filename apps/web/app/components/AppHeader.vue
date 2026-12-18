@@ -38,6 +38,13 @@ async function onLogout() {
         >
           Danh mục dịch vụ
         </NuxtLink>
+        <NuxtLink
+          to="/ke-hoach"
+          class="hover:text-(--wh-brand)"
+          :class="route.path.startsWith('/ke-hoach') ? 'text-(--wh-brand)' : 'text-(--wh-text-muted)'"
+        >
+          Kế hoạch cưới
+        </NuxtLink>
       </nav>
 
       <div class="ml-auto flex items-center gap-2">
