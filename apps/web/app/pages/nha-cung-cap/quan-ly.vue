@@ -691,6 +691,14 @@ onMounted(async () => {
           </UBadge>
         </div>
         <UButton
+          to="/nha-cung-cap/van-hanh"
+          color="primary"
+          variant="soft"
+          icon="i-lucide-briefcase-business"
+        >
+          Vận hành (CRM/kho/ekip)
+        </UButton>
+        <UButton
           to="/nha-cung-cap/dat-lich"
           color="primary"
           variant="soft"
