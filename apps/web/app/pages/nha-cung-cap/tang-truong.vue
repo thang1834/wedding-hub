@@ -349,6 +349,72 @@ async function testWebhook(endpoint: WebhookEndpoint) {
   if (ok) await loadDeliveries();
 }
 
+// --- Custom-domain storefront (#108) ---------------------------------------
+// GET/PUT /organizations/{id}/storefront. DNS/TLS provisioning is not
+// live yet on the backend, so statuses render exactly as returned
+// (pending / not_provisioned) with the TXT verification step spelled out.
+interface StorefrontConfig {
+  customDomain?: string;
+  brandColor?: string;
+  logoUrl?: string;
+  verificationToken?: string;
+  dnsStatus?: string;
+  tlsStatus?: string;
+  note?: string;
+  [key: string]: unknown;
+}
+const storefront = ref<StorefrontConfig | null>(null);
+const storefrontLoading = ref(false);
+const storefrontError = ref<unknown>(null);
+const storefrontForm = reactive({ customDomain: '', brandColor: '#9f1239', logoUrl: '' });
+
+async function loadStorefront() {
+  if (!orgId.value) return;
+  storefrontLoading.value = true;
+  storefrontError.value = null;
+  try {
+    storefront.value = await api.get<StorefrontConfig>(
+      `${orgBase.value}/storefront`,
+    );
+    storefrontForm.customDomain = storefront.value.customDomain ?? '';
+    storefrontForm.brandColor = storefront.value.brandColor ?? '#9f1239';
+    storefrontForm.logoUrl = storefront.value.logoUrl ?? '';
+  } catch (err) {
+    storefront.value = null;
+    // 404 = chưa cấu hình tên miền, a normal empty state.
+    if (!isNotFound(err)) storefrontError.value = err;
+  } finally {
+    storefrontLoading.value = false;
+  }
+}
+
+async function saveStorefront() {
+  if (!orgId.value) return;
+  const ok = await runAction(
+    'storefront-save',
+    async () => {
+      storefront.value = await api.request<StorefrontConfig>(
+        `${orgBase.value}/storefront`,
+        { method: 'PUT', body: { ...storefrontForm } },
+      );
+    },
+    'Đã lưu cấu hình tên miền',
+    'Lưu cấu hình tên miền không thành công.',
+  );
+  if (ok) await loadStorefront();
+}
+
+function storefrontStatusLabel(status?: string): string {
+  const labels: Record<string, string> = {
+    pending: 'Đang chờ xác minh DNS',
+    verified: 'DNS đã xác minh',
+    active: 'Đang hoạt động',
+    not_provisioned: 'Chưa cấp chứng chỉ TLS',
+    provisioned: 'TLS đã sẵn sàng',
+  };
+  return status ? (labels[status] ?? status) : 'Chưa có trạng thái';
+}
+
 async function loadAll() {
   await Promise.all([
     loadSubscription(),
@@ -356,6 +422,7 @@ async function loadAll() {
     loadApiKeys(),
     loadWebhooks(),
     loadDeliveries(),
+    loadStorefront(),
   ]);
 }
 
@@ -682,6 +749,102 @@ onMounted(async () => {
               Tạo quảng cáo
             </UButton>
           </form>
+        </div>
+      </section>
+
+      <!-- Custom domain -->
+      <section aria-labelledby="storefront-heading" class="mt-12">
+        <h2 id="storefront-heading" class="text-2xl font-bold">
+          Tên miền riêng cho gian hàng
+        </h2>
+        <p class="mt-1 max-w-2xl text-(--wh-text-muted)">
+          Gắn tên miền của studio/nhà hàng vào gian hàng Wedding Hub. Sau khi
+          lưu, thêm bản ghi TXT xác minh tại nhà cung cấp DNS của bạn; trạng
+          thái DNS/TLS bên dưới là trạng thái thật máy chủ trả về — hạ tầng
+          xác minh tự động và cấp TLS chưa chạy nên tên miền chưa phục vụ
+          khách truy cập cho tới khi được kích hoạt.
+        </p>
+        <div class="wh-card mt-4">
+          <PlanningState
+            :loading="storefrontLoading"
+            :error="storefrontError"
+            error-fallback="Không tải được cấu hình tên miền."
+            @retry="loadStorefront"
+          >
+            <div v-if="storefront" class="flex flex-wrap items-center gap-2">
+              <span class="font-semibold">
+                {{ storefront.customDomain || 'Chưa gắn tên miền' }}
+              </span>
+              <UBadge color="neutral" variant="soft">
+                DNS: {{ storefrontStatusLabel(storefront.dnsStatus) }}
+              </UBadge>
+              <UBadge color="neutral" variant="soft">
+                TLS: {{ storefrontStatusLabel(storefront.tlsStatus) }}
+              </UBadge>
+            </div>
+            <p v-else class="text-sm text-(--wh-text-muted)">
+              Tổ chức chưa cấu hình tên miền riêng.
+            </p>
+            <div
+              v-if="storefront?.verificationToken"
+              class="mt-3 rounded-lg bg-(--wh-surface-muted) p-3 text-sm"
+            >
+              <p class="font-medium">Bước xác minh DNS</p>
+              <p class="mt-1 text-(--wh-text-muted)">
+                Thêm bản ghi TXT tại tên miền của bạn với nội dung:
+              </p>
+              <code class="mt-1 block overflow-x-auto break-all">
+                {{ storefront.verificationToken }}
+              </code>
+              <p v-if="storefront.note" class="mt-1 text-(--wh-text-muted)">
+                {{ storefront.note }}
+              </p>
+            </div>
+            <form
+              class="mt-4 grid gap-3 sm:grid-cols-3"
+              @submit.prevent="saveStorefront"
+            >
+              <div>
+                <label class="wh-label" for="storefront-domain">Tên miền</label>
+                <input
+                  id="storefront-domain"
+                  v-model="storefrontForm.customDomain"
+                  class="wh-input"
+                  type="text"
+                  placeholder="cuoi.studio-cua-ban.vn"
+                  autocomplete="off"
+                />
+              </div>
+              <div>
+                <label class="wh-label" for="storefront-color">Màu thương hiệu</label>
+                <input
+                  id="storefront-color"
+                  v-model="storefrontForm.brandColor"
+                  class="wh-input"
+                  type="color"
+                />
+              </div>
+              <div>
+                <label class="wh-label" for="storefront-logo">URL logo</label>
+                <input
+                  id="storefront-logo"
+                  v-model="storefrontForm.logoUrl"
+                  class="wh-input"
+                  type="url"
+                  placeholder="https://…/logo.png"
+                />
+              </div>
+              <UButton
+                type="submit"
+                color="primary"
+                class="self-end"
+                :loading="busy === 'storefront-save'"
+                :disabled="busy !== null"
+              >
+                Lưu cấu hình tên miền
+              </UButton>
+            </form>
+          </PlanningState>
         </div>
       </section>
 

@@ -11,16 +11,20 @@
  *   queued by the check-in page itself and resent on reconnect.
  * Bump CACHE_VERSION whenever this file's precache list changes.
  */
-const CACHE_VERSION = 'wh-v1';
+const CACHE_VERSION = 'wh-v2';
+// Base path this worker is served under ('/' in production,
+// '/wedding-hub/' on the GitHub Pages demo) — every precache/asset
+// URL is derived from it so subpath deploys stay inside their scope.
+const BASE = self.location.pathname.replace(/sw\.js$/, '');
 const SHELL_CACHE = `${CACHE_VERSION}-shell`;
 const RUNTIME_CACHE = `${CACHE_VERSION}-runtime`;
 const PRECACHE_URLS = [
-  '/',
-  '/offline.html',
-  '/manifest.webmanifest',
-  '/icons/icon-192.png',
-  '/icons/icon-512.png',
-  '/icons/apple-touch-icon.png',
+  BASE,
+  `${BASE}offline.html`,
+  `${BASE}manifest.webmanifest`,
+  `${BASE}icons/icon-192.png`,
+  `${BASE}icons/icon-512.png`,
+  `${BASE}icons/apple-touch-icon.png`,
 ];
 
 self.addEventListener('install', (event) => {
@@ -49,8 +53,8 @@ self.addEventListener('activate', (event) => {
 
 function isStaticAsset(url) {
   return (
-    url.pathname.startsWith('/_nuxt/') ||
-    url.pathname.startsWith('/icons/') ||
+    url.pathname.startsWith(`${BASE}_nuxt/`) ||
+    url.pathname.startsWith(`${BASE}icons/`) ||
     /\.(?:js|css|woff2?|png|jpe?g|webp|svg|ico)$/.test(url.pathname)
   );
 }
@@ -62,7 +66,7 @@ self.addEventListener('fetch', (event) => {
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) return;
   // API traffic (same-origin deployments) must always hit the network.
-  if (url.pathname.startsWith('/api/')) return;
+  if (url.pathname.startsWith('/api/') || url.pathname.startsWith(`${BASE}api/`)) return;
 
   if (request.mode === 'navigate') {
     event.respondWith(
@@ -77,7 +81,7 @@ self.addEventListener('fetch', (event) => {
         })
         .catch(async () => {
           const cached = await caches.match(request, { ignoreSearch: true });
-          return cached || caches.match('/offline.html');
+          return cached || caches.match(`${BASE}offline.html`);
         }),
     );
     return;
@@ -115,16 +119,16 @@ self.addEventListener('push', (event) => {
   event.waitUntil(
     self.registration.showNotification(title, {
       body: payload.body || '',
-      icon: '/icons/icon-192.png',
-      badge: '/icons/icon-192.png',
-      data: { url: payload.url || '/bang-dieu-khien' },
+      icon: `${BASE}icons/icon-192.png`,
+      badge: `${BASE}icons/icon-192.png`,
+      data: { url: payload.url || `${BASE}bang-dieu-khien` },
     }),
   );
 });
 
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();
-  const target = (event.notification.data && event.notification.data.url) || '/';
+  const target = (event.notification.data && event.notification.data.url) || BASE;
   event.waitUntil(
     self.clients
       .matchAll({ type: 'window', includeUncontrolled: true })

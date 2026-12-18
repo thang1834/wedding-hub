@@ -13,6 +13,7 @@ import type {
 // instead of crashing the page.
 const route = useRoute();
 const api = useApi();
+const demo = isDemoMode();
 const config = useRuntimeConfig();
 const siteUrl = (config.public.siteUrl as string).replace(/\/$/, '');
 
@@ -81,6 +82,24 @@ interface MarketplaceSections {
 const { data, pending, refresh } = await useAsyncData<MarketplaceSections>(
   'marketplace-vendors',
   async () => {
+    if (demo) {
+      return {
+        vendors: demoVendorList({
+          q: filters.q,
+          category: filters.category,
+          province: filters.province,
+          page: page.value,
+          pageSize: PAGE_SIZE,
+        }),
+        vendorsError: null,
+        recommendations: demoVendors.slice(0, 3).map((vendor) => ({
+          vendor,
+          reasons: ['Gợi ý mẫu trong bản demo'],
+        })),
+        emptySlotOffers: [],
+        combos: [],
+      };
+    }
     const shared = {
       category: optionalText(filters.category),
       province: optionalText(filters.province),

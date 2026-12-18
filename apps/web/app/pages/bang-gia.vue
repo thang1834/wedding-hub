@@ -14,10 +14,12 @@ useSeoMeta({
 
 const api = useApi();
 const auth = useAuthStore();
+const demo = isDemoMode();
 
 const { data: plansData } = await useAsyncData(
   'subscription-plans',
   async () => {
+    if (demo) return null;
     try {
       const payload = await api.get<
         SubscriptionPlan[] | { items: SubscriptionPlan[] }
@@ -38,6 +40,7 @@ const usingFallback = computed(() => plansData.value === null);
 const { data: campaigns } = await useAsyncData(
   'platform-campaigns',
   async () => {
+    if (demo) return [] as PlatformCampaign[];
     try {
       const payload = await api.get<
         PlatformCampaign[] | { items: PlatformCampaign[] }

@@ -45,6 +45,14 @@ onMounted(() => {
 
 async function onSubmit() {
   formError.value = null;
+  if (isDemoMode()) {
+    toast.add({
+      title: 'Bản demo: yêu cầu báo giá không được gửi',
+      description: 'Nhà cung cấp trên trang này là dữ liệu mẫu.',
+      color: 'warning',
+    });
+    return;
+  }
   if (!auth.isSignedIn) {
     await navigateTo({
       path: '/dang-nhap',

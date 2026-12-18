@@ -7,12 +7,14 @@ import type { GuideDetail } from '~/types/marketplace';
 const route = useRoute();
 const slug = String(route.params.slug);
 const api = useApi();
+const demo = isDemoMode();
 const config = useRuntimeConfig();
 const siteUrl = (config.public.siteUrl as string).replace(/\/$/, '');
 
 const { data: guide, pending, refresh } = await useAsyncData<GuideDetail | null>(
   `guide-${slug}`,
   async () => {
+    if (demo) return demoGuideDetail(slug);
     try {
       return await api.get<GuideDetail>(
         `/marketplace/guides/${encodeURIComponent(slug)}`,

@@ -4,6 +4,7 @@ import type { GuideSummary } from '~/types/marketplace';
 // Wedding guides index (SSR, SEO): filter by category / keyword.
 const route = useRoute();
 const api = useApi();
+const demo = isDemoMode();
 const config = useRuntimeConfig();
 const siteUrl = (config.public.siteUrl as string).replace(/\/$/, '');
 
@@ -34,6 +35,12 @@ const { data, pending, refresh } = await useAsyncData<{
 }>(
   'marketplace-guides',
   async () => {
+    if (demo) {
+      return {
+        items: demoGuideList({ q: filters.q, category: filters.category }),
+        error: null,
+      };
+    }
     try {
       const payload = await api.get<{ items: GuideSummary[] }>(
         '/marketplace/guides',

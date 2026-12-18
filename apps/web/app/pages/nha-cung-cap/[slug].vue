@@ -8,6 +8,7 @@ import type { VendorDetail } from '~/types/marketplace';
 const route = useRoute();
 const slug = String(route.params.slug);
 const api = useApi();
+const demo = isDemoMode();
 const auth = useAuthStore();
 const toast = useToast();
 const config = useRuntimeConfig();
@@ -16,6 +17,7 @@ const siteUrl = (config.public.siteUrl as string).replace(/\/$/, '');
 const { data: vendor, pending, refresh } = await useAsyncData<VendorDetail | null>(
   `vendor-${slug}`,
   async () => {
+    if (demo) return demoVendorDetail(slug);
     try {
       return await api.get<VendorDetail>(
         `/marketplace/vendors/${encodeURIComponent(slug)}`,
@@ -90,6 +92,15 @@ const reportReasons = [
 
 async function submitReport() {
   reportError.value = null;
+  if (demo) {
+    toast.add({
+      title: 'Bản demo: báo cáo không được gửi',
+      description: 'Đây là hồ sơ mẫu; tính năng báo cáo cần máy chủ thật.',
+      color: 'warning',
+    });
+    reportOpen.value = false;
+    return;
+  }
   if (!vendor.value) return;
   if (!auth.isSignedIn) {
     await navigateTo({

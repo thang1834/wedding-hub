@@ -146,6 +146,82 @@ async function onCheckInByToken() {
   }
 }
 
+// Camera QR scanning: getUserMedia + BarcodeDetector where the
+// browser supports it (Chrome/Android). Unsupported browsers keep the
+// paste-link field above; the scanned value is the invitation URL or
+// token, which the by-token endpoint already accepts as-is.
+interface DetectedBarcode { rawValue?: string }
+interface BarcodeDetectorLike {
+  detect: (source: CanvasImageSource) => Promise<DetectedBarcode[]>;
+}
+const cameraOpen = ref(false);
+const cameraError = ref<string | null>(null);
+const videoRef = ref<HTMLVideoElement | null>(null);
+let cameraStream: MediaStream | null = null;
+let scanTimer: ReturnType<typeof setInterval> | null = null;
+
+function stopCamera() {
+  if (scanTimer) clearInterval(scanTimer);
+  scanTimer = null;
+  cameraStream?.getTracks().forEach((track) => track.stop());
+  cameraStream = null;
+  cameraOpen.value = false;
+}
+
+async function startCamera() {
+  cameraError.value = null;
+  const Detector = (
+    window as unknown as {
+      BarcodeDetector?: new (options?: { formats?: string[] }) => BarcodeDetectorLike;
+    }
+  ).BarcodeDetector;
+  if (!Detector || !navigator.mediaDevices?.getUserMedia) {
+    cameraError.value =
+      'Trình duyệt này chưa hỗ trợ quét QR bằng camera. Hãy dán link thiệp vào ô bên trên.';
+    return;
+  }
+  try {
+    cameraStream = await navigator.mediaDevices.getUserMedia({
+      video: { facingMode: 'environment' },
+      audio: false,
+    });
+  } catch {
+    cameraError.value =
+      'Không mở được camera (chưa cấp quyền hoặc không có camera). Hãy dán link thiệp vào ô bên trên.';
+    return;
+  }
+  cameraOpen.value = true;
+  await nextTick();
+  const video = videoRef.value;
+  if (!video) {
+    stopCamera();
+    return;
+  }
+  video.srcObject = cameraStream;
+  await video.play().catch(() => {});
+  const detector = new Detector({ formats: ['qr_code'] });
+  let detecting = false;
+  scanTimer = setInterval(async () => {
+    if (detecting || video.readyState < 2) return;
+    detecting = true;
+    try {
+      const codes = await detector.detect(video);
+      const value = codes[0]?.rawValue?.trim();
+      if (value) {
+        stopCamera();
+        scanToken.value = value;
+        await onCheckInByToken();
+      }
+    } catch {
+      // A single failed frame is normal; keep scanning.
+    } finally {
+      detecting = false;
+    }
+  }, 300);
+}
+
+onBeforeUnmount(stopCamera);
+
 const syncing = ref(false);
 async function onSyncQueue() {
   if (!queued.value.length) return;
@@ -214,7 +290,26 @@ async function onSyncQueue() {
                   @keyup.enter="onCheckInByToken"
                 />
                 <UButton :loading="scanning" @click="onCheckInByToken">Check-in</UButton>
+                <UButton
+                  color="neutral"
+                  variant="soft"
+                  icon="i-lucide-camera"
+                  @click="cameraOpen ? stopCamera() : startCamera()"
+                >
+                  {{ cameraOpen ? 'Tắt camera' : 'Quét bằng camera' }}
+                </UButton>
               </div>
+              <p v-if="cameraError" class="mt-1 text-sm text-(--wh-text-muted)" role="status">
+                {{ cameraError }}
+              </p>
+              <video
+                v-if="cameraOpen"
+                ref="videoRef"
+                class="mt-2 aspect-video w-full max-w-md rounded-xl bg-black object-cover"
+                playsinline
+                muted
+                aria-label="Camera quét mã QR trên thiệp"
+              />
             </div>
             <UButton
               v-if="queued.length"

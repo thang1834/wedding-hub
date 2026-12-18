@@ -1,0 +1,81 @@
+name: GitHub Pages (demo)
+
+# Static demo for https://thang1834.github.io/wedding-hub/ — labelled
+# sample data only (NUXT_PUBLIC_DEMO_MODE=true), no backend: the API
+# base URL is intentionally empty and signed-in areas show a demo
+# notice. This is NOT a production deploy. The project site serves
+# under /wedding-hub/, so the build bakes that base path in via
+# NUXT_APP_BASE_URL. Note: the repo is private; GitHub Pages must be
+# enabled for the repo (and, on plans without private Pages, the repo
+# made public by the owner) before the deploy job can publish — this
+# workflow does not change repo visibility.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "apps/web/**"
+      - ".github/workflows/pages.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Build demo tĩnh (base /wedding-hub/)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: apps/web
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: apps/web/package-lock.json
+      - name: Cài dependencies (npm ci)
+        run: npm ci --no-audit --no-fund
+      - name: Generate prerender demo với base path /wedding-hub/
+        env:
+          NUXT_APP_BASE_URL: /wedding-hub/
+          NUXT_PUBLIC_DEMO_MODE: "true"
+          NUXT_PUBLIC_API_BASE_URL: ""
+          NUXT_PUBLIC_SITE_URL: https://thang1834.github.io/wedding-hub
+        run: npm run generate
+      - name: Kiểm tra asset URL chứa base path và nhãn demo
+        run: |
+          grep -q '/wedding-hub/_nuxt/' .output/public/index.html
+          grep -q '/wedding-hub/manifest.webmanifest' .output/public/index.html
+          grep -q 'Bản demo — dữ liệu mẫu, chưa deploy chính thức' .output/public/index.html
+          grep -q 'Dữ liệu demo' .output/public/nha-cung-cap/index.html
+          test -f .output/public/sw.js
+          test -f .output/public/manifest.webmanifest
+          test -f .output/public/404.html
+          test -f .output/public/cuoi/minh-anh-demo/index.html
+          test -f .output/public/thiep/demo/index.html
+          ! grep -rqE '(src|href)="/_nuxt/' .output/public/index.html .output/public/nha-cung-cap/index.html
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: apps/web/.output/public
+
+  deploy:
+    name: Deploy GitHub Pages (demo)
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

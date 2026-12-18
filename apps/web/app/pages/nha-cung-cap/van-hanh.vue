@@ -156,6 +156,26 @@ const taskForm = reactive({ title: '', assigneeStaffId: '', dueAt: '' });
 const templateForm = reactive({ name: '', kind: 'quote', body: '' });
 const importForm = reactive({ kind: 'garments', csv: '' });
 const importResult = ref<OpsRecord | null>(null);
+const importFileName = ref('');
+const importFileError = ref<string | null>(null);
+
+async function onImportFile(event: Event) {
+  const file = (event.target as HTMLInputElement).files?.[0];
+  if (!file) return;
+  importFileName.value = file.name;
+  importFileError.value = null;
+  try {
+    if (file.name.toLowerCase().endsWith('.xlsx')) {
+      // Parsed in the browser, then sent via the existing CSV payload.
+      importForm.csv = rowsToCsv(await parseXlsxRows(await file.arrayBuffer()));
+    } else {
+      importForm.csv = await file.text();
+    }
+  } catch (err) {
+    importFileError.value =
+      err instanceof Error ? err.message : 'Không đọc được file đã chọn.';
+  }
+}
 const reportKind = ref('revenue');
 const reportData = ref<OpsRecord | null>(null);
 
@@ -694,7 +714,16 @@ onMounted(async () => {
 
       <form class="space-y-3 rounded-xl border border-(--wh-border) p-4"
         @submit.prevent="async () => { importResult = await act('Đã xem trước nhập dữ liệu', () => api.post(`${orgBase}/imports/preview`, importForm)) as OpsRecord | null; }">
-        <h2 class="font-semibold">Nhập dữ liệu từ bảng tính (CSV)</h2>
+        <h2 class="font-semibold">Nhập dữ liệu từ bảng tính (CSV/XLSX)</h2>
+        <UFormField label="File bảng tính (.xlsx đọc ngay trên trình duyệt, hoặc .csv)">
+          <input class="wh-input" type="file" accept=".xlsx,.csv,.txt" @change="onImportFile" />
+          <p v-if="importFileName" class="mt-1 text-sm text-(--wh-text-muted)">
+            Đã chọn: {{ importFileName }} — nội dung đã điền vào ô CSV bên dưới để bạn kiểm tra trước khi nhập.
+          </p>
+          <p v-if="importFileError" class="mt-1 text-sm text-red-600" role="alert">
+            {{ importFileError }}
+          </p>
+        </UFormField>
         <UFormField label="Loại dữ liệu">
           <USelect v-model="importForm.kind" :items="[
             { label: 'Khách (customerName,phone,weddingDate)', value: 'customers' },

@@ -184,15 +184,29 @@ async function onImportFile(event: Event) {
   preview.value = null;
   const lower = file.name.toLowerCase();
   if (lower.endsWith('.xlsx')) {
-    importFormat.value = 'xlsx';
-    const buffer = await file.arrayBuffer();
-    let binary = '';
-    const bytes = new Uint8Array(buffer);
-    for (let i = 0; i < bytes.length; i += 0x8000) {
-      binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+    // Parse the workbook in the browser and reuse the existing TSV
+    // preview payload; only if client parsing is unavailable do we
+    // fall back to sending the file to the server as base64.
+    try {
+      const rows = await parseXlsxRows(await file.arrayBuffer());
+      importFormat.value = 'tsv';
+      importText.value = rowsToTsv(rows);
+      importBase64.value = null;
+    } catch (err) {
+      importFormat.value = 'xlsx';
+      const buffer = await file.arrayBuffer();
+      let binary = '';
+      const bytes = new Uint8Array(buffer);
+      for (let i = 0; i < bytes.length; i += 0x8000) {
+        binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+      }
+      importBase64.value = btoa(binary);
+      importText.value = '';
+      importError.value =
+        err instanceof Error
+          ? `${err.message} File sẽ được gửi lên máy chủ để đọc thay thế.`
+          : null;
     }
-    importBase64.value = btoa(binary);
-    importText.value = '';
   } else {
     importFormat.value = lower.endsWith('.tsv') ? 'tsv' : 'csv';
     importText.value = await file.text();

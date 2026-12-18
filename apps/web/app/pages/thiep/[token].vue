@@ -7,6 +7,7 @@ import type { PublicInvitation } from '~/types/planning';
 const route = useRoute();
 const token = String(route.params.token);
 const api = useApi();
+const demo = isDemoMode();
 
 // vi/en static labels (GĐ5): ?lang=en for guests who do not read
 // Vietnamese; couple-written content stays as written.
@@ -133,6 +134,7 @@ useSeoMeta({ title: 'Thiệp mời cưới', robots: 'noindex, nofollow' });
 const { data: invitation, refresh } = await useAsyncData(
   `public-invitation-${token}`,
   async () => {
+    if (demo) return token === DEMO_INVITATION_TOKEN ? demoInvitation : null;
     try {
       return await api.get<PublicInvitation>(
         `/public/invitations/${encodeURIComponent(token)}`,
@@ -180,6 +182,10 @@ const rsvpError = ref<string | null>(null);
 async function submitRsvp() {
   rsvpError.value = null;
   rsvpState.value = 'sending';
+  if (demo) {
+    rsvpState.value = 'sent';
+    return;
+  }
   try {
     await api.post(
       `/public/invitations/${encodeURIComponent(token)}/rsvp`,
@@ -220,6 +226,11 @@ async function submitGuestbook() {
     return;
   }
   guestbookState.value = 'sending';
+  if (demo) {
+    guestbookState.value = 'sent';
+    guestbookForm.message = '';
+    return;
+  }
   try {
     await api.post(
       `/public/invitations/${encodeURIComponent(token)}/guestbook`,
@@ -264,6 +275,12 @@ async function submitPhoto() {
     return;
   }
   photoState.value = 'sending';
+  if (demo) {
+    photoState.value = 'sent';
+    photoForm.imageUrl = '';
+    photoForm.caption = '';
+    return;
+  }
   try {
     await api.post(
       `/public/invitations/${encodeURIComponent(token)}/photos`,

@@ -17,6 +17,7 @@ useSeoMeta({
   twitterCard: 'summary_large_image',
 });
 
+const demo = isDemoMode();
 const { categories, provinces } = useReferenceData();
 await Promise.all([categories, provinces]);
 
@@ -98,6 +99,49 @@ const vendorFeatures = [
           </UButton>
           <UButton to="/danh-muc" color="neutral" variant="outline" size="lg">
             Xem danh mục dịch vụ
+          </UButton>
+        </div>
+      </div>
+    </section>
+
+    <!-- Demo shortcuts (demo mode only) -->
+    <section v-if="demo" class="border-b border-(--wh-border)">
+      <div class="mx-auto w-full max-w-6xl px-4 py-10 sm:px-6">
+        <h2 class="text-2xl font-bold">Xem trước bản demo</h2>
+        <p class="mt-1 max-w-2xl text-(--wh-text-muted)">
+          Các trang dưới đây dùng dữ liệu mẫu được gắn nhãn demo để bạn xem
+          trước giao diện; chưa có dữ liệu thật hay đặt lịch thật.
+        </p>
+        <div class="mt-5 flex flex-wrap gap-3">
+          <UButton to="/nha-cung-cap" color="primary">
+            Nhà cung cấp mẫu
+          </UButton>
+          <UButton
+            to="/nha-cung-cap/studio-anh-cuoi-demo"
+            color="neutral"
+            variant="outline"
+          >
+            Hồ sơ nhà cung cấp mẫu
+          </UButton>
+          <UButton to="/cam-nang" color="neutral" variant="outline">
+            Cẩm nang mẫu
+          </UButton>
+          <UButton to="/bang-gia" color="neutral" variant="outline">
+            Bảng giá (giá giả định)
+          </UButton>
+          <UButton
+            :to="`/cuoi/${DEMO_WEDDING_SLUG}`"
+            color="neutral"
+            variant="outline"
+          >
+            Trang cưới mẫu
+          </UButton>
+          <UButton
+            :to="`/thiep/${DEMO_INVITATION_TOKEN}`"
+            color="neutral"
+            variant="outline"
+          >
+            Thiệp mời mẫu
           </UButton>
         </div>
       </div>

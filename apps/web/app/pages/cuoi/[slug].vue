@@ -82,12 +82,14 @@ const labels = {
 } as const;
 const L = computed(() => labels[lang.value]);
 const api = useApi();
+const demo = isDemoMode();
 const config = useRuntimeConfig();
 const siteUrl = (config.public.siteUrl as string).replace(/\/$/, '');
 
 const { data: page, error, refresh } = await useAsyncData(
   `public-wedding-${slug}`,
   async () => {
+    if (demo) return slug === DEMO_WEDDING_SLUG ? demoWeddingPage : null;
     try {
       return await api.get<PublicWeddingPage>(
         `/public/wedding-websites/${encodeURIComponent(slug)}`,
@@ -146,6 +148,12 @@ async function submitWish() {
     return;
   }
   wishState.value = 'sending';
+  if (demo) {
+    // Demo: acknowledge locally, nothing is sent or stored.
+    wishState.value = 'sent';
+    wishForm.message = '';
+    return;
+  }
   try {
     await api.post(
       `/public/wedding-websites/${encodeURIComponent(slug)}/wishes`,

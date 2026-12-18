@@ -7,10 +7,12 @@ import type { Province, ServiceCategory } from '~/types/api';
  */
 export function useReferenceData() {
   const api = useApi();
+  const demo = isDemoMode();
 
   const categories = useAsyncData<ServiceCategory[]>(
     'service-categories',
     async () => {
+      if (demo) return fallbackCategories;
       try {
         const payload = await api.get<{ serviceCategories: ServiceCategory[] }>(
           '/service-categories',
@@ -28,6 +30,7 @@ export function useReferenceData() {
   const provinces = useAsyncData<Province[]>(
     'provinces',
     async () => {
+      if (demo) return fallbackProvinces;
       try {
         const payload = await api.get<{ provinces: Province[] }>('/provinces', {
           auth: false,

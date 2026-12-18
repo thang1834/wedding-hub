@@ -226,7 +226,93 @@ async function requestAccountDeletion() {
   }
 }
 
-const pushState = ref<'idle' | 'enabled' | 'unsupported' | 'denied'>('idle');
+const pushState = ref<'idle' | 'enabled' | 'unsupported' | 'denied' | 'no-vapid'>('idle');
+
+/** VAPID public key from the API when the backend publishes one. */
+async function fetchVapidPublicKey(): Promise<string | null> {
+  for (const path of [
+    '/push/vapid-public-key',
+    '/me/push-subscriptions/vapid-public-key',
+  ]) {
+    try {
+      const payload = await api.get<{
+        publicKey?: string;
+        vapidPublicKey?: string;
+      }>(path, { auth: false });
+      const key = payload.publicKey ?? payload.vapidPublicKey;
+      if (key) return key;
+    } catch {
+      // Endpoint not published yet; try the next known shape.
+    }
+  }
+  return null;
+}
+
+function urlBase64ToUint8Array(base64: string): Uint8Array<ArrayBuffer> {
+  const padding = '='.repeat((4 - (base64.length % 4)) % 4);
+  const normalized = (base64 + padding).replace(/-/g, '+').replace(/_/g, '/');
+  const raw = atob(normalized);
+  const bytes = new Uint8Array(new ArrayBuffer(raw.length));
+  for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i);
+  return bytes;
+}
+
+// --- Notification preferences -------------------------------------------------
+// GET/PATCH /me/notification-preferences: the backend stores a channel ×
+// category matrix; these two toggles map to channels.email / channels.in_app.
+const notifPrefs = reactive({ emailEnabled: true, inAppEnabled: true });
+const notifPrefsSaved = ref(false);
+
+interface NotificationPreferencesPayload {
+  channels?: { email?: boolean; in_app?: boolean };
+}
+
+function applyNotificationPreferences(
+  payload: NotificationPreferencesPayload,
+) {
+  if (typeof payload.channels?.email === 'boolean') {
+    notifPrefs.emailEnabled = payload.channels.email;
+  }
+  if (typeof payload.channels?.in_app === 'boolean') {
+    notifPrefs.inAppEnabled = payload.channels.in_app;
+  }
+}
+
+async function loadNotificationPreferences() {
+  try {
+    applyNotificationPreferences(
+      await api.get<NotificationPreferencesPayload>(
+        '/me/notification-preferences',
+      ),
+    );
+  } catch {
+    // Keep backend defaults (both on) if the read fails.
+  }
+}
+
+async function saveNotificationPreferences() {
+  busy.value = 'notif-prefs';
+  notifPrefsSaved.value = false;
+  try {
+    const saved = await api.request<NotificationPreferencesPayload>(
+      '/me/notification-preferences',
+      {
+        method: 'PATCH',
+        body: { ...notifPrefs },
+      },
+    );
+    applyNotificationPreferences(saved);
+    notifPrefsSaved.value = true;
+    toast.add({ title: 'Đã lưu tuỳ chọn thông báo', color: 'success' });
+  } catch (err) {
+    toast.add({
+      title: errorMessage(err, 'Lưu tuỳ chọn thông báo không thành công.'),
+      color: 'error',
+    });
+  } finally {
+    busy.value = null;
+  }
+}
 
 async function enablePushNotifications() {
   if (
@@ -245,23 +331,32 @@ async function enablePushNotifications() {
       return;
     }
     const registration = await navigator.serviceWorker.ready;
-    const subscription = await registration.pushManager.getSubscription();
+    let subscription = await registration.pushManager.getSubscription();
     if (!subscription) {
-      // Subscribing needs the server VAPID public key, which the API
-      // contract does not expose yet; permission is granted and the
-      // subscription will be registered once the key is published.
-      toast.add({
-        title: 'Đã cấp quyền thông báo',
-        description:
-          'Máy chủ chưa công bố khóa đẩy (VAPID) nên chưa đăng ký được thiết bị này.',
-        color: 'warning',
+      // Subscribing needs the server VAPID public key. Ask the API for
+      // it; until the backend publishes one this stays a clear,
+      // non-broken state instead of an error.
+      const vapidPublicKey = await fetchVapidPublicKey();
+      if (!vapidPublicKey) {
+        pushState.value = 'no-vapid';
+        toast.add({
+          title: 'Đã cấp quyền thông báo',
+          description:
+            'Máy chủ chưa công bố khóa đẩy (VAPID) nên chưa đăng ký được thiết bị này.',
+          color: 'warning',
+        });
+        return;
+      }
+      subscription = await registration.pushManager.subscribe({
+        userVisibleOnly: true,
+        applicationServerKey: urlBase64ToUint8Array(vapidPublicKey),
       });
-      return;
     }
     const json = subscription.toJSON();
     await api.post('/me/push-subscriptions', {
       endpoint: json.endpoint,
       keys: json.keys,
+      userAgent: navigator.userAgent,
     });
     pushState.value = 'enabled';
     toast.add({ title: 'Đã bật thông báo đẩy trên thiết bị này', color: 'success' });
@@ -281,6 +376,7 @@ onMounted(() => {
   loadConcierge();
   loadOffers();
   loadCampaigns();
+  loadNotificationPreferences();
 });
 </script>
 
@@ -464,6 +560,14 @@ onMounted(() => {
           {{ kind.label }}
         </button>
       </div>
+      <UAlert
+        class="mt-4"
+        color="neutral"
+        variant="soft"
+        icon="i-lucide-shield-info"
+        title="Về ưu đãi bảo hiểm"
+        description="Bảo hiểm chỉ do đối tác được cấp phép cung cấp; Wedding Hub chỉ giới thiệu, không bán bảo hiểm, không thu phí bảo hiểm và không chịu trách nhiệm bồi thường. Hãy đọc kỹ điều khoản của đối tác trước khi đăng ký."
+      />
       <div class="mt-4">
         <PlanningState
           :loading="offersLoading"
@@ -496,6 +600,13 @@ onMounted(() => {
               </p>
               <p v-if="offer.validUntil" class="mt-1 text-sm text-(--wh-text-muted)">
                 Đến {{ formatDate(offer.validUntil) }}
+              </p>
+              <p
+                v-if="offer.kind === 'insurance'"
+                class="mt-2 rounded-lg bg-(--wh-surface-muted) p-2 text-xs text-(--wh-text-muted)"
+              >
+                Sản phẩm bảo hiểm do đối tác được cấp phép cung cấp; Wedding
+                Hub chỉ giới thiệu, không bán bảo hiểm.
               </p>
               <UButton
                 v-if="offer.url"
@@ -565,7 +676,7 @@ onMounted(() => {
       <h2 id="account-data-heading" class="text-2xl font-bold">
         Dữ liệu &amp; thông báo
       </h2>
-      <div class="mt-4 grid gap-4 sm:grid-cols-3">
+      <div class="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <div class="wh-card">
           <h3 class="font-semibold">Xuất dữ liệu của tôi</h3>
           <p class="mt-1 text-sm text-(--wh-text-muted)">
@@ -606,6 +717,50 @@ onMounted(() => {
           <p v-else-if="pushState === 'denied'" class="mt-2 text-sm text-(--wh-text-muted)">
             Bạn đã từ chối quyền thông báo; hãy cấp lại trong cài đặt trình
             duyệt nếu muốn bật.
+          </p>
+          <p v-else-if="pushState === 'no-vapid'" class="mt-2 text-sm text-(--wh-text-muted)">
+            Đã cấp quyền, nhưng máy chủ chưa công bố khóa đẩy (VAPID) nên
+            thiết bị chưa được đăng ký nhận thông báo.
+          </p>
+        </div>
+        <div class="wh-card">
+          <h3 class="font-semibold">Tuỳ chọn thông báo</h3>
+          <p class="mt-1 text-sm text-(--wh-text-muted)">
+            Chọn kênh nhận thông báo đặt lịch, xác nhận tham dự và nhắc việc.
+            Lựa chọn được lưu trên máy chủ và áp dụng cho email, thông báo
+            trong ứng dụng và thông báo đẩy.
+          </p>
+          <div class="mt-3 space-y-2">
+            <label class="flex items-center gap-2 text-sm">
+              <input
+                v-model="notifPrefs.inAppEnabled"
+                type="checkbox"
+                class="size-4 accent-(--wh-brand)"
+              />
+              Thông báo trong ứng dụng
+            </label>
+            <label class="flex items-center gap-2 text-sm">
+              <input
+                v-model="notifPrefs.emailEnabled"
+                type="checkbox"
+                class="size-4 accent-(--wh-brand)"
+              />
+              Thông báo qua email
+            </label>
+          </div>
+          <UButton
+            color="neutral"
+            variant="outline"
+            icon="i-lucide-bell"
+            class="mt-3"
+            :loading="busy === 'notif-prefs'"
+            :disabled="busy !== null"
+            @click="saveNotificationPreferences"
+          >
+            Lưu tuỳ chọn
+          </UButton>
+          <p v-if="notifPrefsSaved" class="mt-2 text-sm text-(--wh-text-muted)" role="status">
+            Đã lưu tuỳ chọn thông báo của bạn.
           </p>
         </div>
         <div class="wh-card">
