@@ -9,6 +9,9 @@ export default defineNuxtConfig({
     // The couple planning area is behind the client-side session too.
     '/ke-hoach': { ssr: false },
     '/ke-hoach/**': { ssr: false },
+    // Vendor dashboard needs the client-side session too (public vendor
+    // profiles under /nha-cung-cap/[slug] stay SSR for SEO).
+    '/nha-cung-cap/quan-ly': { ssr: false },
   },
   runtimeConfig: {
     public: {

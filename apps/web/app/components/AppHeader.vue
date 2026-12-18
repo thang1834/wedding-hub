@@ -39,6 +39,27 @@ async function onLogout() {
           Danh mục dịch vụ
         </NuxtLink>
         <NuxtLink
+          to="/nha-cung-cap"
+          class="hover:text-(--wh-brand)"
+          :class="route.path.startsWith('/nha-cung-cap') ? 'text-(--wh-brand)' : 'text-(--wh-text-muted)'"
+        >
+          Nhà cung cấp
+        </NuxtLink>
+        <NuxtLink
+          to="/nhan-su"
+          class="hover:text-(--wh-brand)"
+          :class="route.path.startsWith('/nhan-su') ? 'text-(--wh-brand)' : 'text-(--wh-text-muted)'"
+        >
+          Nhân sự
+        </NuxtLink>
+        <NuxtLink
+          to="/cam-nang"
+          class="hover:text-(--wh-brand)"
+          :class="route.path.startsWith('/cam-nang') ? 'text-(--wh-brand)' : 'text-(--wh-text-muted)'"
+        >
+          Cẩm nang
+        </NuxtLink>
+        <NuxtLink
           to="/ke-hoach"
           class="hover:text-(--wh-brand)"
           :class="route.path.startsWith('/ke-hoach') ? 'text-(--wh-brand)' : 'text-(--wh-text-muted)'"
