@@ -11,6 +11,33 @@ bản bắt đầu từ **1.0.0** (khởi tạo tài liệu); từ GĐ0 các m�
 
 ### Added
 
+- GĐ2 marketplace: khám phá, lead/RFQ, coupon, đánh giá (tính năng
+  35–52), chưa triển khai production:
+  - Hồ sơ nhà cung cấp công khai + gói dịch vụ/bảng giá gồm/không gồm,
+    phụ phí (#35, #36); tìm/lọc theo địa bàn/ngày còn lịch/ngân sách/
+    phong cách/đánh giá + sắp xếp/phân trang (#37); trang danh mục × địa
+    bàn SEO (#38); xác minh nhà cung cấp + huy hiệu, chỉ hồ sơ đã xác
+    minh mới hiện công khai, hồ sơ nổi bật gắn nhãn Quảng cáo (#43).
+  - RFQ chuẩn hoá gửi một/nhiều nhà cung cấp, chống spam 10/giờ, phát
+    hiện trùng lead, số điện thoại chỉ lộ khi cặp đôi đồng ý (#39);
+    báo giá nhà cung cấp có phiên bản + so sánh cùng cấu trúc, VAT
+    gồm/chưa gồm ghi rõ (#40); nhắn tin gắn lead (#41); báo cáo lead
+    lượt xem/RFQ/tỷ lệ phản hồi từ dữ liệu thật (#50).
+  - Coupon nhà cung cấp + nền tảng (trần giảm, giới hạn lượt/toàn hệ
+    thống/theo khách, ai chịu chi phí) (#44); ưu đãi lịch trống theo
+    ngày thường/khung ngày sự kiện (#45); combo nhiều nhà cung cấp với
+    chia doanh thu tổng 100% (#46).
+  - Yêu thích/shortlist + ghi chú, so sánh cạnh nhau, link chia sẻ chỉ
+    xem cho gia đình (#47); hồ sơ nhân sự tự do photographer/makeup/MC/
+    ban nhạc/bê tráp (#48); gợi ý theo ngân sách/địa điểm/phong cách/
+    lịch trống kèm lý do, không bán vị trí trá hình (#49).
+  - Kiểm duyệt: báo cáo vi phạm, hàng đợi duyệt, ẩn/khôi phục nội dung
+    kèm lịch sử xử lý (#51); cẩm nang cưới theo nghi lễ/vùng miền gắn
+    danh mục (#52). Đánh giá sau booking (#42): mô hình + cổng điều
+    kiện đã có (chưa có booking hoàn thành thì bị chặn), mở thật khi
+    GĐ3 có booking nên issue #42 còn mở. Dữ liệu demo gắn nhãn demo,
+    không bịa giá/đánh giá thật.
+
 - GĐ1 cặp đôi lập kế hoạch + thiệp/RSVP (tính năng 15–34), chưa triển
   khai production:
   - Hồ sơ cưới nhiều lễ dạm ngõ/ăn hỏi/gia tiên/rước dâu/tiệc hai

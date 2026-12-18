@@ -8,8 +8,9 @@ nguyên, tồn kho → ngày cưới điều phối, check-in → quyết toán,
 sự kiện → dữ liệu giá và nhu cầu cho lần bán tiếp theo.
 
 > **Trạng thái hiện tại (18/12/2026): GĐ0 nền tảng + GĐ1 cặp đôi lập kế
-> hoạch/thiệp/RSVP (tính năng 1–34) đã triển khai mã nguồn.** Backend Rust
-> Axum (`backend/`, migration PostgreSQL 0001–0003) và web Nuxt 4
+> hoạch/thiệp/RSVP + GĐ2 marketplace (tính năng 1–52, trừ #42 chờ
+> booking thật ở GĐ3) đã triển khai mã nguồn.** Backend Rust
+> Axum (`backend/`, migration PostgreSQL 0001–0004) và web Nuxt 4
 > (`apps/web/`): hồ sơ cưới nhiều lễ, mời gia đình với quyền theo phần
 > (ngân sách/sổ mừng ẩn mặc định), checklist theo vùng miền/tôn giáo/quy
 > mô tự dời hạn khi đổi ngày, ngân sách hai nhà, khách mời theo hộ + nhập
@@ -17,12 +18,19 @@ sự kiện → dữ liệu giá và nhu cầu cho lần bán tiếp theo.
 > từng lễ, sơ đồ bàn kéo thả + kịch bản số bàn, sổ tiền mừng riêng tư,
 > kịch bản ngày cưới, giấy tờ/tài liệu, moodboard, nhắc việc tự động,
 > check-in QR/offline, album ảnh khách, lịch âm/đếm ngược, xuất
-> CSV/XLSX/PDF và theo dõi nhà cung cấp đã chọn. **Chưa triển khai
-> production**, chưa có marketplace/đặt lịch/thanh toán (GĐ2 trở đi vẫn
-> là thiết kế đích); thông báo email vẫn ở outbox, chưa nối SMTP thật
-> (#10 còn mở). Phiên bản bắt đầu từ **1.0.0**; giai đoạn tiếp theo là
-> **GĐ2** (marketplace/RFQ/coupon/đánh giá, tính năng 35–52). Quyết định
-> mở về địa bàn mở đầu, mô hình kiếm tiền và giá vẫn chưa chốt.
+> CSV/XLSX/PDF và theo dõi nhà cung cấp đã chọn. GĐ2 thêm: hồ sơ/gói
+> dịch vụ nhà cung cấp + xác minh, tìm/lọc/so sánh, trang danh mục × địa
+> bàn SEO, RFQ chuẩn hoá chống spam/trùng, báo giá có phiên bản + so sánh,
+> nhắn tin gắn lead, coupon/ưu đãi lịch trống/combo, yêu thích/shortlist
+> chia sẻ, hồ sơ nhân sự tự do, gợi ý có lý do, báo cáo lead, kiểm duyệt
+> và cẩm nang cưới; đánh giá (#42) đã có mô hình + cổng điều kiện nhưng
+> chỉ mở khi có booking hoàn thành thật ở GĐ3 nên issue còn mở. **Chưa
+> triển khai production**, chưa có đặt lịch/thanh toán (GĐ3 trở đi vẫn là
+> thiết kế đích); thông báo email vẫn ở outbox, chưa nối SMTP thật (#10
+> còn mở). Phiên bản bắt đầu từ **1.0.0**; giai đoạn tiếp theo là **GĐ3**
+> (đặt lịch/hợp đồng/thanh toán, tính năng 53–72). Quyết định mở về địa
+> bàn mở đầu, mô hình kiếm tiền và giá vẫn chưa chốt; dữ liệu nhà cung cấp
+> demo được gắn nhãn demo, không phải số liệu thật.
 
 ## Năm phía của nền tảng
 
