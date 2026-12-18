@@ -358,6 +358,12 @@ fn marketplace_table(kind: &str) -> ApiResult<&'static str> {
         "account_deletion_requests" => "account_deletion_requests",
         "push_subscriptions" => "push_subscriptions",
         "post_wedding_actions" => "post_wedding_actions",
+        "notification_preferences" => "notification_preferences",
+        "push_deliveries" => "push_deliveries",
+        "integration_sync_jobs" => "integration_sync_jobs",
+        "custom_domains" => "custom_domains",
+        "insurance_requests" => "insurance_requests",
+        "insurance_policies" => "insurance_policies",
         _ => return Err(ApiError::internal("marketplace kind", &"unknown kind")),
     })
 }

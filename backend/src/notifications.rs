@@ -13,8 +13,11 @@
 //! (`attempts` / `next_attempt_at` / `last_error`, migration 0007) up to
 //! [`MAX_ATTEMPTS`] attempts, then the row is `failed`.
 //!
-//! Zalo OA / SMS are NOT wired: only the [`ChannelAdapter`] interface and
-//! not-configured placeholders exist (unverified, no fake sends).
+//! Zalo OA sending lives in `platform_ext` (#103, sync jobs + retry,
+//! `configured_unverified` until a real OA token proves a send); the
+//! [`ChannelAdapter`] placeholders below remain for the notification
+//! channel interface. SMS is not wired. `notify` honours per-user
+//! notification preferences (#101) and queues Web Push deliveries.
 
 use crate::audit;
 use crate::auth::AuthUser;
@@ -32,8 +35,6 @@ use chrono::{DateTime, Utc};
 use lettre::message::{header::ContentType, Mailbox};
 use lettre::transport::smtp::authentication::Credentials;
 use lettre::{Address, AsyncSmtpTransport, AsyncTransport, Message, Tokio1Executor};
-use serde::Deserialize;
-use serde_json::json;
 use std::collections::HashMap;
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
@@ -217,6 +218,13 @@ fn templates() -> &'static HashMap<&'static str, (&'static str, &'static str)> {
                 ),
             ),
             (
+                "insurance_policy_issued",
+                (
+                    "Hợp đồng bảo hiểm đã được cấp",
+                    "{{detail}}",
+                ),
+            ),
+            (
                 "member_invited",
                 (
                     "Bạn được mời vào {{organizationName}}",
@@ -247,7 +255,10 @@ fn render_event(event_type: &str, vars: &[(&str, &str)]) -> (String, String) {
     }
 }
 
-/// Create in-app (sent) + email (queued) notifications for one event.
+/// Create in-app (sent) + email (queued) notifications for one event,
+/// honouring the user's channel/category preferences (#101), and queue
+/// Web Push deliveries for registered subscriptions. Preference lookup
+/// failure falls back to sending (never lose security mail silently).
 pub async fn notify(
     state: &AppState,
     user_id: Uuid,
@@ -257,7 +268,19 @@ pub async fn notify(
 ) -> ApiResult<()> {
     let (title, body) = render_event(event_type, vars);
     let now = Utc::now();
+    let category = crate::platform_ext::category_of_event(event_type);
+    let preferences = crate::platform_ext::preferences_for(state, user_id)
+        .await
+        .ok();
+    let allows = |channel: &str| {
+        preferences
+            .as_ref()
+            .is_none_or(|prefs| crate::platform_ext::preference_allows(prefs, channel, category))
+    };
     for (channel, status, sent_at) in [("in_app", "sent", Some(now)), ("email", "queued", None)] {
+        if !allows(channel) {
+            continue;
+        }
         state
             .store
             .create_notification(Notification {
@@ -277,6 +300,7 @@ pub async fn notify(
             })
             .await?;
     }
+    crate::platform_ext::enqueue_push_for_event(state, user_id, event_type, &title, &body).await;
     Ok(())
 }
 
@@ -717,39 +741,18 @@ async fn mark_notification_read(
     Ok(ok(&audit::request_id(&headers), notification))
 }
 
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct PreferencesRequest {
-    email_enabled: Option<bool>,
-    in_app_enabled: Option<bool>,
-}
-
-/// Preferences are stored in the cache (`pref:{user_id}`) as a simple GĐ0
-/// implementation. Limitation: with the in-memory cache they are lost on
-/// restart and not shared between instances; a preferences table is the
-/// follow-up when notification settings become a product surface.
+/// Preferences are durable now (#101, `notification_preferences`
+/// table via `platform_ext`): channel x category matrix, with the
+/// legacy flat `emailEnabled` / `inAppEnabled` toggles still accepted.
+/// GET/PUT live in `platform_ext::router`; this PATCH is the GĐ0 path.
 async fn update_preferences(
     State(state): State<AppState>,
     AuthUser(principal): AuthUser,
     headers: HeaderMap,
-    Json(body): Json<PreferencesRequest>,
+    Json(body): Json<serde_json::Value>,
 ) -> ApiResult<Response> {
-    let key = format!("pref:{}", principal.user_id);
-    let current = state.cache.get(&key).await?;
-    let mut preferences: serde_json::Value = current
-        .as_deref()
-        .and_then(|raw| serde_json::from_str(raw).ok())
-        .unwrap_or_else(|| json!({ "emailEnabled": true, "inAppEnabled": true }));
-    if let Some(email_enabled) = body.email_enabled {
-        preferences["emailEnabled"] = json!(email_enabled);
-    }
-    if let Some(in_app_enabled) = body.in_app_enabled {
-        preferences["inAppEnabled"] = json!(in_app_enabled);
-    }
-    state
-        .cache
-        .set(&key, &preferences.to_string(), 365 * 24 * 3600)
-        .await?;
+    let preferences =
+        crate::platform_ext::update_preferences(&state, principal.user_id, &body).await?;
     Ok(ok(&audit::request_id(&headers), preferences))
 }
 

@@ -2,7 +2,10 @@
 
 use crate::error::{ok, ApiError, ApiResult};
 use crate::state::AppState;
-use crate::{auth, booking, growth, marketplace, media, notifications, orgs, planning, vendor_ops};
+use crate::{
+    auth, booking, growth, marketplace, media, notifications, orgs, planning, platform_ext,
+    vendor_ops,
+};
 use axum::extract::{Request, State};
 use axum::http::{HeaderName, HeaderValue};
 use axum::middleware::Next;
@@ -97,7 +100,14 @@ pub fn build_app(state: AppState) -> Router {
         .merge(booking::router())
         .merge(vendor_ops::router())
         .merge(growth::router())
+        .merge(platform_ext::router())
         .fallback(not_found)
+        // #108: annotate requests arriving on a vendor custom domain
+        // with x-wedding-hub-org-id / domain status (no-op otherwise).
+        .layer(axum::middleware::from_fn_with_state(
+            state.clone(),
+            platform_ext::host_routing_middleware,
+        ))
         // Media uploads are validated against MEDIA_MAX_UPLOAD_BYTES (25 MiB
         // default) in the handler; lift axum's 2 MiB default body limit.
         .layer(axum::extract::DefaultBodyLimit::max(32 * 1024 * 1024))

@@ -18,6 +18,7 @@ pub mod orgs;
 pub mod pg;
 pub mod planning;
 pub mod planning_io;
+pub mod platform_ext;
 pub mod rbac;
 pub mod routes;
 pub mod seed_data;

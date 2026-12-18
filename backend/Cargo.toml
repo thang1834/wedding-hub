@@ -31,6 +31,14 @@ tokio-rustls = { version = "0.26", default-features = false, features = ["aws_lc
 rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs", "tls12", "std"] }
 webpki-roots = "1"
 
+# Web Push (#101): VAPID ES256 signing + RFC 8291 aes128gcm payload
+# encryption. p256 provides ECDSA/ECDH on NIST P-256; hkdf + aes-gcm
+# implement the RFC 8291 key schedule and content encryption.
+p256 = { version = "0.14", features = ["ecdsa", "ecdh"] }
+hkdf = "0.13"
+aes-gcm = "0.10"
+base64 = "0.22"
+
 [dev-dependencies]
 tower = { version = "0.5", features = ["util"] }
 

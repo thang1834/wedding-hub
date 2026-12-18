@@ -31,6 +31,18 @@ pub struct AppConfig {
     pub smtp: Option<SmtpConfig>,
     pub seed_demo_data: bool,
     pub rate_limit_auth_per_minute: u32,
+    /// `None` = Web Push sending unconfigured (#101); subscriptions can
+    /// still register, delivery attempts report not-configured. Partial
+    /// VAPID configuration is a startup error.
+    pub vapid: Option<VapidConfig>,
+    /// Platform-level Zalo OA access token fallback (#103). Per-org
+    /// integration connections may carry their own token, which wins.
+    /// `None` = Zalo sends report not-configured (never faked).
+    pub zalo_oa_access_token: Option<String>,
+    /// CNAME target shown in custom-domain DNS instructions (#108),
+    /// e.g. `domains.weddinghub.example.vn`. `None` = instructions omit
+    /// the CNAME row (TXT verification still works).
+    pub custom_domain_cname_target: Option<String>,
 }
 
 #[derive(Debug, Clone)]
@@ -103,6 +115,142 @@ impl std::fmt::Debug for SmtpConfig {
             .field("tls", &self.tls)
             .finish()
     }
+}
+
+/// Fully validated Web Push VAPID settings (feature #101, RFC 8292).
+/// Keys are base64url (no padding): the public key is the 65-byte
+/// uncompressed P-256 point, the private key the 32-byte scalar.
+/// Generate a pair with `POST /api/v1/admin/push/vapid-keypair`
+/// (admin-only, returns the pair once; nothing is stored server-side).
+#[derive(Clone)]
+pub struct VapidConfig {
+    pub public_key: String,
+    pub private_key: String,
+    /// `mailto:` or `https:` contact URI sent as the JWT `sub` claim.
+    pub subject: String,
+}
+
+// Manual Debug so the private key never lands in logs via `{:?}`.
+impl std::fmt::Debug for VapidConfig {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("VapidConfig")
+            .field("public_key", &self.public_key)
+            .field("private_key", &"[redacted]")
+            .field("subject", &self.subject)
+            .finish()
+    }
+}
+
+const VAPID_VARS: [&str; 3] = ["VAPID_PUBLIC_KEY", "VAPID_PRIVATE_KEY", "VAPID_SUBJECT"];
+
+/// Decode a base64url value, tolerating padding and the standard
+/// alphabet so keys pasted from common generators still parse.
+pub fn decode_base64url(value: &str) -> Result<Vec<u8>, String> {
+    use base64::Engine as _;
+    let normalized: String = value
+        .trim()
+        .trim_end_matches('=')
+        .chars()
+        .map(|c| match c {
+            '+' => '-',
+            '/' => '_',
+            other => other,
+        })
+        .collect();
+    base64::engine::general_purpose::URL_SAFE_NO_PAD
+        .decode(normalized)
+        .map_err(|error| format!("invalid base64url: {error}"))
+}
+
+/// Encode bytes as base64url without padding (JWK / VAPID wire form).
+pub fn encode_base64url(bytes: &[u8]) -> String {
+    use base64::Engine as _;
+    base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(bytes)
+}
+
+/// Parse and validate VAPID settings from raw environment values.
+/// `Ok(None)` = unconfigured, `Err` names every missing/invalid
+/// variable for a partial or malformed configuration. The key pair is
+/// checked cryptographically: both halves must be valid P-256 material
+/// and the private scalar must derive the configured public point.
+pub fn parse_vapid_config<S: std::hash::BuildHasher>(
+    vars: &HashMap<&str, String, S>,
+) -> Result<Option<VapidConfig>, String> {
+    let value = |name: &str| {
+        vars.get(name)
+            .map(|v| v.trim())
+            .filter(|v| !v.is_empty() && *v != "change-me")
+    };
+    if !VAPID_VARS.iter().any(|name| value(name).is_some()) {
+        return Ok(None);
+    }
+    let missing: Vec<&str> = VAPID_VARS
+        .iter()
+        .copied()
+        .filter(|name| value(name).is_none())
+        .collect();
+    if !missing.is_empty() {
+        return Err(format!(
+            "partial VAPID configuration: missing {}; set all of VAPID_PUBLIC_KEY, \
+             VAPID_PRIVATE_KEY and VAPID_SUBJECT, or unset every VAPID_* variable \
+             to disable Web Push sending; see .env.example",
+            missing.join(", ")
+        ));
+    }
+    let (Some(public_key), Some(private_key), Some(subject)) = (
+        value("VAPID_PUBLIC_KEY"),
+        value("VAPID_PRIVATE_KEY"),
+        value("VAPID_SUBJECT"),
+    ) else {
+        return Err("partial VAPID configuration".to_owned());
+    };
+
+    if !(subject.starts_with("mailto:") || subject.starts_with("https://"))
+        || subject.chars().any(|c| c.is_whitespace() || c.is_control())
+    {
+        return Err(format!(
+            "environment variable VAPID_SUBJECT has an invalid value: {subject:?}; \
+             expected a mailto: or https: URI (RFC 8292 sub claim)"
+        ));
+    }
+    let public_bytes = decode_base64url(public_key).map_err(|error| {
+        format!("environment variable VAPID_PUBLIC_KEY is not valid base64url: {error}")
+    })?;
+    if public_bytes.len() != 65 || public_bytes.first() != Some(&0x04) {
+        return Err(
+            "environment variable VAPID_PUBLIC_KEY must decode to a 65-byte \
+             uncompressed P-256 point (0x04 || X || Y)"
+                .to_owned(),
+        );
+    }
+    p256::PublicKey::from_sec1_bytes(&public_bytes).map_err(|_| {
+        "environment variable VAPID_PUBLIC_KEY is not a valid P-256 point".to_owned()
+    })?;
+    let private_bytes = decode_base64url(private_key).map_err(|error| {
+        format!("environment variable VAPID_PRIVATE_KEY is not valid base64url: {error}")
+    })?;
+    if private_bytes.len() != 32 {
+        return Err(
+            "environment variable VAPID_PRIVATE_KEY must decode to the 32-byte \
+             P-256 private scalar"
+                .to_owned(),
+        );
+    }
+    let secret = p256::SecretKey::from_slice(&private_bytes).map_err(|_| {
+        "environment variable VAPID_PRIVATE_KEY is not a valid P-256 scalar".to_owned()
+    })?;
+    if secret.public_key().to_sec1_bytes().as_ref() != public_bytes.as_slice() {
+        return Err(
+            "VAPID_PRIVATE_KEY does not derive VAPID_PUBLIC_KEY; generate a \
+             matching pair (POST /api/v1/admin/push/vapid-keypair)"
+                .to_owned(),
+        );
+    }
+    Ok(Some(VapidConfig {
+        public_key: encode_base64url(&public_bytes),
+        private_key: encode_base64url(&private_bytes),
+        subject: subject.to_owned(),
+    }))
 }
 
 /// Variables that switch SMTP on. `SMTP_FROM_EMAIL` / `SMTP_FROM_NAME`
@@ -300,6 +448,11 @@ impl AppConfig {
         .filter_map(|name| optional(name).map(|value| (name, value)))
         .collect();
         let smtp = parse_smtp_config(&smtp_vars)?;
+        let vapid_vars: HashMap<&str, String> = VAPID_VARS
+            .into_iter()
+            .filter_map(|name| optional(name).map(|value| (name, value)))
+            .collect();
+        let vapid = parse_vapid_config(&vapid_vars)?;
         let smtp_from_email = smtp
             .as_ref()
             .map(|smtp| smtp.from_email.clone())
@@ -333,6 +486,10 @@ impl AppConfig {
             smtp,
             seed_demo_data: optional("SEED_DEMO_DATA").is_some_and(|v| v == "true"),
             rate_limit_auth_per_minute: parse_or("RATE_LIMIT_AUTH_PER_MINUTE", 30_u32)?,
+            vapid,
+            zalo_oa_access_token: optional("ZALO_OA_ACCESS_TOKEN").filter(|v| v != "change-me"),
+            custom_domain_cname_target: optional("CUSTOM_DOMAIN_CNAME_TARGET")
+                .map(|v| v.trim().trim_end_matches('.').to_lowercase()),
         })
     }
 
@@ -367,6 +524,9 @@ impl AppConfig {
             smtp: None,
             seed_demo_data: false,
             rate_limit_auth_per_minute: 10_000,
+            vapid: None,
+            zalo_oa_access_token: None,
+            custom_domain_cname_target: None,
         }
     }
 }
@@ -469,6 +629,76 @@ mod tests {
             let mut vars = smtp_vars(&base);
             vars.insert(name, value.to_owned());
             let err = parse_smtp_config(&vars).expect_err("invalid must fail");
+            assert!(err.contains(name), "{name}={value}: {err}");
+        }
+    }
+
+    fn vapid_test_pair() -> (String, String) {
+        // Deterministic throwaway scalar (test fixture only, never a real key).
+        let scalar: Vec<u8> = (1_u8..=32).collect();
+        let secret = p256::SecretKey::from_slice(&scalar).expect("scalar");
+        (
+            encode_base64url(secret.public_key().to_sec1_bytes().as_ref()),
+            encode_base64url(&scalar),
+        )
+    }
+
+    #[test]
+    fn vapid_unconfigured_and_partial() {
+        assert!(parse_vapid_config(&HashMap::new())
+            .expect("empty is valid")
+            .is_none());
+        let vars = smtp_vars(&[("VAPID_PUBLIC_KEY", "abc")]);
+        let err = parse_vapid_config(&vars).expect_err("partial must fail");
+        assert!(err.contains("VAPID_PRIVATE_KEY"), "{err}");
+        assert!(err.contains("VAPID_SUBJECT"), "{err}");
+    }
+
+    #[test]
+    fn vapid_valid_pair_and_mismatch_rejected() {
+        let (public_key, private_key) = vapid_test_pair();
+        let vars = smtp_vars(&[
+            ("VAPID_PUBLIC_KEY", &public_key),
+            ("VAPID_PRIVATE_KEY", &private_key),
+            ("VAPID_SUBJECT", "mailto:ops@example.vn"),
+        ]);
+        let vapid = parse_vapid_config(&vars)
+            .expect("valid")
+            .expect("configured");
+        assert_eq!(vapid.public_key, public_key);
+        assert!(
+            !format!("{vapid:?}").contains(&private_key),
+            "debug redacts private key"
+        );
+        // A different (valid) public point must not pair with this scalar.
+        let other_scalar: Vec<u8> = (33_u8..=64).collect();
+        let other_public = encode_base64url(
+            p256::SecretKey::from_slice(&other_scalar)
+                .expect("scalar")
+                .public_key()
+                .to_sec1_bytes()
+                .as_ref(),
+        );
+        let vars = smtp_vars(&[
+            ("VAPID_PUBLIC_KEY", &other_public),
+            ("VAPID_PRIVATE_KEY", &private_key),
+            ("VAPID_SUBJECT", "mailto:ops@example.vn"),
+        ]);
+        let err = parse_vapid_config(&vars).expect_err("mismatch must fail");
+        assert!(err.contains("does not derive"), "{err}");
+        // Bad subject / bad key material are named.
+        for (name, value) in [
+            ("VAPID_SUBJECT", "ops@example.vn"),
+            ("VAPID_PUBLIC_KEY", "not-base64!!"),
+            ("VAPID_PRIVATE_KEY", "AAAA"),
+        ] {
+            let mut vars = smtp_vars(&[
+                ("VAPID_PUBLIC_KEY", &public_key),
+                ("VAPID_PRIVATE_KEY", &private_key),
+                ("VAPID_SUBJECT", "https://example.vn/contact"),
+            ]);
+            vars.insert(name, value.to_owned());
+            let err = parse_vapid_config(&vars).expect_err("invalid must fail");
             assert!(err.contains(name), "{name}={value}: {err}");
         }
     }

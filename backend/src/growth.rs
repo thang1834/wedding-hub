@@ -12,10 +12,11 @@
 //! Prices, commission percents and plan limits below are ASSUMED defaults
 //! (admin-configurable through the plan/campaign endpoints) because
 //! pricing is an open product decision; every payload that carries them
-//! is labeled `priceAssumed: true` / "chưa chốt". External integrations
-//! without credentials (Zalo OA, accounting `SaaS`, push sending, `DNS/TLS`
-//! for custom domains, licensed insurance partners) are adapters/config
-//! only and are marked unverified — nothing here fakes a live connection.
+//! is labeled `priceAssumed: true` / "chưa chốt". External-platform
+//! completion (Web Push sending, Zalo OA client, custom-domain
+//! lifecycle, insurance requests) lives in `platform_ext`; without real
+//! credentials/partners those paths stay `configured_unverified` /
+//! `pending_partner` — nothing fakes a live connection.
 
 use crate::audit;
 use crate::auth::{hash_token, AuthUser};
@@ -2317,8 +2318,11 @@ async fn connect_integration(
             "Nhà cung cấp tích hợp không được hỗ trợ.",
         ));
     }
-    // Credentials are never echoed back; only a masked hint is stored in
-    // the view. Live sync is unverified until real credentials exist.
+    // Credentials are never echoed back: the secret lives under
+    // `config` (stripped from every view, see entity_view) and only a
+    // masked hint is visible. Live sync stays configured_unverified
+    // until a real provider call succeeds (#103 Zalo send job flips
+    // its own `verified` flag on success).
     let credential = s(&body, "credential").unwrap_or_default();
     let entity = create_entity(
         &state,
@@ -2331,7 +2335,11 @@ async fn connect_integration(
             "syncDirection": s(&body, "syncDirection").unwrap_or("two_way"),
             "conflictPolicy": s(&body, "conflictPolicy").unwrap_or("platform_wins"),
             "verified": false,
-            "note": "Adapter + cấu hình; đồng bộ thật chưa kiểm chứng vì chưa có thông tin xác thực của nhà cung cấp.",
+            "config": {
+                "credential": credential,
+                "oaId": s(&body, "oaId").unwrap_or_default(),
+            },
+            "note": "Adapter + cấu hình; đồng bộ thật chưa kiểm chứng vì chưa có thông tin xác thực của nhà cung cấp.", 
         }),
     )
     .await?;
@@ -2366,20 +2374,10 @@ async fn calendar_ics(
     Path(org_id): Path<Uuid>,
 ) -> ApiResult<Response> {
     require_org_roles(&principal, org_id, MANAGERS)?;
-    let mut ics = String::from("BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Wedding Hub//VN\r\n");
-    for booking in scoped(&state, BOOKINGS, org_id).await? {
-        let start = parse_datetime(s(&booking.payload, "eventDate"))
-            .unwrap_or_else(Utc::now)
-            .format("%Y%m%dT%H%M%SZ");
-        let _ = write!(
-            ics,
-            "BEGIN:VEVENT\r\nUID:{}@wedding-hub\r\nDTSTART:{start}\r\nSUMMARY:Booking {} ({})\r\nEND:VEVENT\r\n",
-            booking.id,
-            booking.id,
-            s(&booking.payload, "status").unwrap_or_default()
-        );
-    }
-    ics.push_str("END:VCALENDAR\r\n");
+    // Hardened feed (#103): DTSTAMP/DTEND, escaped + folded text,
+    // all-day aware, dateless bookings skipped. See platform_ext.
+    let bookings = scoped(&state, BOOKINGS, org_id).await?;
+    let ics = crate::platform_ext::build_ical(&bookings, Utc::now());
     Ok((
         StatusCode::OK,
         [("content-type", "text/calendar; charset=utf-8")],
@@ -2704,18 +2702,13 @@ async fn put_storefront(
     Json(body): Json<Value>,
 ) -> ApiResult<Response> {
     require_org_roles(&principal, org_id, OWNER)?;
-    let domain = s(&body, "customDomain")
-        .unwrap_or_default()
-        .trim()
-        .to_lowercase();
-    if !domain.is_empty() && (!domain.contains('.') || domain.contains(' ') || domain.contains('/'))
-    {
-        return Err(ApiError::validation(
-            "customDomain",
-            "INVALID_VALUE",
-            "Tên miền không hợp lệ.",
-        ));
-    }
+    let raw_domain = s(&body, "customDomain").unwrap_or_default().trim();
+    let domain = if raw_domain.is_empty() {
+        String::new()
+    } else {
+        crate::platform_ext::normalize_domain(raw_domain)
+            .map_err(|reason| ApiError::validation("customDomain", "INVALID_VALUE", &reason))?
+    };
     let existing = scoped(&state, STOREFRONTS, org_id)
         .await?
         .into_iter()
@@ -2730,7 +2723,7 @@ async fn put_storefront(
         "logoUrl": s(&body, "logoUrl").unwrap_or_default(),
         "verificationToken": token,
         "dnsStatus": "pending", "tlsStatus": "not_provisioned",
-        "note": "Thêm bản ghi TXT chứa verificationToken; xác minh DNS/TLS thật chưa chạy (chưa có hạ tầng tên miền).",
+        "note": "Cấu hình storefront; vòng đời tên miền (pending_dns -> verified -> tls_pending -> active) quản lý qua /custom-domains (#108).",
     });
     let entity = match existing {
         Some(mut entity) => {
@@ -3466,20 +3459,34 @@ async fn create_push_subscription(
     Json(body): Json<Value>,
 ) -> ApiResult<Response> {
     require_fields(&body, &["endpoint"])?;
-    let entity = create_entity(
-        &state,
-        PUSH_SUBSCRIPTIONS,
-        Some(principal.user_id),
-        json!({
-            "userId": principal.user_id,
-            "endpoint": s(&body, "endpoint").unwrap_or_default(),
-            "keys": body.get("keys").cloned().unwrap_or(json!({})),
-            "userAgent": s(&body, "userAgent").unwrap_or_default(),
-            "status": "registered",
-            "note": "Đăng ký nhận push; gửi push thật cần khóa VAPID của nền tảng (chưa cấu hình).",
-        }),
-    )
-    .await?;
+    // Validate endpoint + keys now (#101) so a malformed subscription
+    // fails at registration instead of at first send.
+    let (endpoint, _p256dh, _auth) = crate::platform_ext::validate_push_subscription(&body)?;
+    let payload = json!({
+        "userId": principal.user_id,
+        "endpoint": endpoint,
+        "keys": body.get("keys").cloned().unwrap_or(json!({})),
+        "userAgent": s(&body, "userAgent").unwrap_or_default(),
+        "status": "registered",
+        "note": if state.config.vapid.is_some() {
+            "Đăng ký nhận push; VAPID đã cấu hình, gửi qua /me/push/test hoặc thông báo hệ thống."
+        } else {
+            "Đăng ký nhận push; gửi push thật cần khóa VAPID của nền tảng (chưa cấu hình)."
+        },
+    });
+    // Re-registering the same endpoint refreshes keys instead of
+    // creating a duplicate that would double-notify the device.
+    let existing = scoped(&state, PUSH_SUBSCRIPTIONS, principal.user_id)
+        .await?
+        .into_iter()
+        .find(|entity| s(&entity.payload, "endpoint") == Some(endpoint.as_str()));
+    let entity = match existing {
+        Some(mut entity) => {
+            entity.payload = payload;
+            save_entity(&state, &entity).await?
+        }
+        None => create_entity(&state, PUSH_SUBSCRIPTIONS, Some(principal.user_id), payload).await?,
+    };
     Ok(created(&request_id.0, entity_view(&entity)))
 }
 

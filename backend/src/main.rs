@@ -8,7 +8,9 @@ use std::sync::Arc;
 use wedding_hub_backend::config::AppConfig;
 use wedding_hub_backend::models::{Branch, Membership, Organization, User};
 use wedding_hub_backend::store::{MemoryStore, SharedStore};
-use wedding_hub_backend::{auth, build_app, cache, growth, notifications, pg, AppState};
+use wedding_hub_backend::{
+    auth, booking, build_app, cache, growth, notifications, pg, platform_ext, AppState,
+};
 
 #[tokio::main]
 async fn main() {
@@ -57,6 +59,9 @@ async fn main() {
     notifications::spawn_worker(state.clone());
     growth::spawn_webhook_worker(state.clone());
     wedding_hub_backend::planning::spawn_reminder_worker(state.clone());
+    platform_ext::spawn_push_worker(state.clone());
+    platform_ext::spawn_integration_worker(state.clone());
+    booking::spawn_hold_reminder_worker(state.clone());
 
     let address = format!("{}:{}", config.host, config.port);
     let listener = match tokio::net::TcpListener::bind(&address).await {

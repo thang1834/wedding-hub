@@ -1356,6 +1356,82 @@ async fn expire_holds(state: &AppState, organization_id: Option<Uuid>) -> ApiRes
     Ok(())
 }
 
+/// Proactive hold-expiring reminders (hardening): warn both sides
+/// before a hold lapses instead of only notifying after expiry.
+/// Two thresholds — 6h and 1h before `expiresAt` — each deduped by a
+/// marker on the hold payload (`holdExpiringRemindedAt` /
+/// `holdExpiringUrgentRemindedAt`), cleared when the hold is extended.
+/// Returns how many reminders were sent. Notifications go through the
+/// normal outbox, so preferences + push apply.
+pub async fn run_hold_expiring_reminders(state: &AppState, now: DateTime<Utc>) -> ApiResult<usize> {
+    // Expire first so reminders never fire for already-dead holds.
+    expire_holds(state, None).await?;
+    let mut sent = 0_usize;
+    for mut hold in all(state, HOLDS).await? {
+        if s(&hold.payload, "status") != Some("active") {
+            continue;
+        }
+        let Some(expires_at) = parse_datetime(s(&hold.payload, "expiresAt")) else {
+            continue;
+        };
+        let remaining = expires_at - now;
+        if remaining <= Duration::zero() {
+            continue;
+        }
+        let (marker, label) = if remaining <= Duration::hours(1) {
+            ("holdExpiringUrgentRemindedAt", "1 giờ")
+        } else if remaining <= Duration::hours(6) {
+            ("holdExpiringRemindedAt", "6 giờ")
+        } else {
+            continue;
+        };
+        if s(&hold.payload, marker).is_some() {
+            continue;
+        }
+        set(&mut hold.payload, marker, json!(now));
+        let hold = save_entity(state, &hold).await?;
+        let detail = format!(
+            "Lịch giữ tạm sẽ hết hạn trong vòng {label} (lúc {}). Hãy xác nhận đặt cọc hoặc gia hạn để giữ lịch.",
+            expires_at.format("%d/%m/%Y %H:%M UTC")
+        );
+        if let Some(couple_user_id) = uuid_of(&hold.payload, "coupleUserId") {
+            notify_user(
+                state,
+                couple_user_id,
+                hold.scope_id,
+                "hold_expiring",
+                &detail,
+            )
+            .await;
+        }
+        if let Some(org_id) = hold.scope_id {
+            notify_org_managers(state, org_id, "hold_expiring", &detail).await;
+        }
+        sent += 1;
+    }
+    Ok(sent)
+}
+
+/// Background worker scanning for expiring holds every 5 minutes
+/// (same shape as the planning reminder worker).
+pub fn spawn_hold_reminder_worker(state: AppState) {
+    tokio::spawn(async move {
+        let mut ticker = tokio::time::interval(std::time::Duration::from_secs(300));
+        loop {
+            ticker.tick().await;
+            match run_hold_expiring_reminders(&state, Utc::now()).await {
+                Ok(sent) if sent > 0 => {
+                    tracing::info!(sent, "hold-expiring reminders sent");
+                }
+                Ok(_) => {}
+                Err(error) => {
+                    tracing::warn!(%error, "hold-expiring reminder run failed");
+                }
+            }
+        }
+    });
+}
+
 /// Create one reservation atomically; Ok(None) on overlap conflict.
 async fn reserve_resource(
     state: &AppState,
@@ -1584,6 +1660,11 @@ async fn extend_hold(
     let new_expiry = current_expiry.max(Utc::now()) + hold_duration(&policy);
     set(&mut hold.payload, "expiresAt", json!(new_expiry));
     set(&mut hold.payload, "extensions", json!(extensions + 1));
+    // New deadline earns fresh expiring reminders.
+    if let Some(object) = hold.payload.as_object_mut() {
+        object.remove("holdExpiringRemindedAt");
+        object.remove("holdExpiringUrgentRemindedAt");
+    }
     let hold = save_entity(&state, &hold).await?;
     Ok(ok(&request_id.0, hold_view(&hold)))
 }

@@ -2,10 +2,11 @@
 //!
 //! Guest import accepts CSV/TSV/pasted text and `.xlsx` (first sheet,
 //! shared strings + inline strings). Exports produce CSV (UTF-8 BOM for
-//! Excel), a real `.xlsx` workbook, and a simple text PDF. The PDF uses
-//! a built-in Helvetica with Vietnamese diacritics transliterated away —
-//! embedding/subsetting a Unicode font is a later refinement, so the
-//! XLSX/CSV exports are the lossless ones.
+//! Excel), a real `.xlsx` workbook, and a text PDF with an embedded
+//! subset of `DejaVu` Sans (Latin + Vietnamese ranges, see
+//! `assets/LICENSE-DejaVu.txt`) as a `Type0`/`CIDFontType2` font with a
+//! `ToUnicode` map, so Vietnamese diacritics render and copy correctly.
+//! Characters outside the subset fall back to `?`.
 
 use std::collections::HashMap;
 use std::fmt::Write as _;
@@ -349,79 +350,316 @@ pub fn transliterate(text: &str) -> String {
         .collect()
 }
 
-/// Minimal multi-page text PDF (A4 landscape, monospace-ish layout).
+/// Embedded subset font (`DejaVu` Sans, Latin + Vietnamese). Subset with
+/// `fontTools` from the system `DejaVu` Sans; license in
+/// `assets/LICENSE-DejaVu.txt` (Bitstream Vera / `DejaVu` permissive).
+static PDF_FONT: &[u8] = include_bytes!("../assets/DejaVuSans-vi.ttf");
+
+/// Minimal TrueType reader: cmap (format 4), hmtx widths, head/hhea/
+/// maxp metrics — everything the PDF writer needs, nothing more.
+struct TtfFont {
+    units_per_em: u16,
+    num_glyphs: u16,
+    bbox: [i16; 4],
+    ascender: i16,
+    descender: i16,
+    widths: Vec<u16>,
+    cmap_offset: usize,
+}
+
+fn be_u16(bytes: &[u8], offset: usize) -> u16 {
+    bytes
+        .get(offset..offset + 2)
+        .map_or(0, |slice| u16::from_be_bytes([slice[0], slice[1]]))
+}
+fn be_i16(bytes: &[u8], offset: usize) -> i16 {
+    be_u16(bytes, offset).cast_signed()
+}
+fn be_u32(bytes: &[u8], offset: usize) -> u32 {
+    bytes.get(offset..offset + 4).map_or(0, |slice| {
+        u32::from_be_bytes([slice[0], slice[1], slice[2], slice[3]])
+    })
+}
+
+impl TtfFont {
+    fn parse(bytes: &[u8]) -> Option<Self> {
+        let num_tables = usize::from(be_u16(bytes, 4));
+        let mut tables: HashMap<&str, (usize, usize)> = HashMap::new();
+        for index in 0..num_tables {
+            let record = 12 + index * 16;
+            let tag = std::str::from_utf8(bytes.get(record..record + 4)?).ok()?;
+            let offset = usize::try_from(be_u32(bytes, record + 8)).ok()?;
+            let length = usize::try_from(be_u32(bytes, record + 12)).ok()?;
+            tables.insert(tag, (offset, length));
+        }
+        let (head, _) = *tables.get("head")?;
+        let (hhea, _) = *tables.get("hhea")?;
+        let (maxp, _) = *tables.get("maxp")?;
+        let (hmtx, _) = *tables.get("hmtx")?;
+        let (cmap, _) = *tables.get("cmap")?;
+        let num_glyphs = be_u16(bytes, maxp + 4);
+        let num_h_metrics = usize::from(be_u16(bytes, hhea + 34));
+        let mut widths = Vec::with_capacity(usize::from(num_glyphs));
+        for glyph in 0..usize::from(num_glyphs) {
+            let metric = glyph.min(num_h_metrics.saturating_sub(1));
+            widths.push(be_u16(bytes, hmtx + metric * 4));
+        }
+        // Pick a Unicode BMP cmap subtable (platform 3/1 or 0/*, format 4).
+        let num_subtables = usize::from(be_u16(bytes, cmap + 2));
+        let mut cmap_offset = None;
+        for index in 0..num_subtables {
+            let record = cmap + 4 + index * 8;
+            let platform = be_u16(bytes, record);
+            let encoding = be_u16(bytes, record + 2);
+            let offset = cmap + usize::try_from(be_u32(bytes, record + 4)).ok()?;
+            if be_u16(bytes, offset) == 4 && ((platform == 3 && encoding == 1) || platform == 0) {
+                cmap_offset = Some(offset);
+                break;
+            }
+        }
+        Some(Self {
+            units_per_em: be_u16(bytes, head + 18),
+            num_glyphs,
+            bbox: [
+                be_i16(bytes, head + 36),
+                be_i16(bytes, head + 38),
+                be_i16(bytes, head + 40),
+                be_i16(bytes, head + 42),
+            ],
+            ascender: be_i16(bytes, hhea + 4),
+            descender: be_i16(bytes, hhea + 6),
+            widths,
+            cmap_offset: cmap_offset?,
+        })
+    }
+
+    /// Glyph id for a BMP codepoint via cmap format 4; 0 = .notdef.
+    fn glyph_id(&self, bytes: &[u8], codepoint: u32) -> u16 {
+        if codepoint > 0xFFFF {
+            return 0;
+        }
+        let code = u16::try_from(codepoint).unwrap_or(0);
+        let base = self.cmap_offset;
+        let seg_count = usize::from(be_u16(bytes, base + 6)) / 2;
+        let end_codes = base + 14;
+        let start_codes = end_codes + 2 * seg_count + 2;
+        let id_deltas = start_codes + 2 * seg_count;
+        let id_range_offsets = id_deltas + 2 * seg_count;
+        for segment in 0..seg_count {
+            let end = be_u16(bytes, end_codes + segment * 2);
+            if code > end {
+                continue;
+            }
+            let start = be_u16(bytes, start_codes + segment * 2);
+            if code < start {
+                return 0;
+            }
+            let delta = be_i16(bytes, id_deltas + segment * 2);
+            let range_offset = be_u16(bytes, id_range_offsets + segment * 2);
+            if range_offset == 0 {
+                return code.wrapping_add(delta.cast_unsigned());
+            }
+            let glyph_index_offset = id_range_offsets
+                + segment * 2
+                + usize::from(range_offset)
+                + usize::from(code - start) * 2;
+            let glyph = be_u16(bytes, glyph_index_offset);
+            if glyph == 0 {
+                return 0;
+            }
+            return glyph.wrapping_add(delta.cast_unsigned());
+        }
+        0
+    }
+
+    fn width_1000(&self, glyph: u16) -> u32 {
+        let advance = self
+            .widths
+            .get(usize::from(glyph))
+            .copied()
+            .unwrap_or(self.units_per_em);
+        u32::from(advance) * 1000 / u32::from(self.units_per_em.max(1))
+    }
+}
+
+/// Encode one line as CID hex (glyph ids), collecting the
+/// CID -> Unicode mapping for the `ToUnicode` `CMap`. Characters outside
+/// the embedded subset render as `?`.
+fn pdf_encode_line(
+    font: &TtfFont,
+    line: &str,
+    to_unicode: &mut std::collections::BTreeMap<u16, char>,
+) -> String {
+    let mut hex = String::with_capacity(line.len() * 4);
+    for ch in line.chars().take(130) {
+        let mut glyph = font.glyph_id(PDF_FONT, u32::from(ch));
+        let shown = if glyph == 0 && ch != '\0' {
+            glyph = font.glyph_id(PDF_FONT, u32::from('?'));
+            '?'
+        } else {
+            ch
+        };
+        to_unicode.entry(glyph).or_insert(shown);
+        let _ = write!(hex, "{glyph:04X}");
+    }
+    hex
+}
+
+/// Minimal multi-page text PDF (A4 landscape) with the embedded
+/// Vietnamese subset font; diacritics are preserved, not stripped.
 pub fn build_pdf(title: &str, rows: &[Vec<String>]) -> Vec<u8> {
-    let mut lines: Vec<String> = vec![transliterate(title), String::new()];
+    let mut lines: Vec<String> = vec![title.to_owned(), String::new()];
     for row in rows {
-        lines.push(
-            row.iter()
-                .map(|value| transliterate(value))
-                .collect::<Vec<_>>()
-                .join(" | "),
-        );
+        lines.push(row.join(" | "));
     }
     let lines_per_page = 42usize;
     let pages: Vec<&[String]> = lines.chunks(lines_per_page).collect();
     let page_count = pages.len().max(1);
+    let font = TtfFont::parse(PDF_FONT);
+    let Some(font) = font else {
+        // Embedded asset is corrupt (build problem); fall back to an
+        // empty but valid PDF rather than panicking in a request.
+        return b"%PDF-1.4\n%%EOF\n".to_vec();
+    };
 
-    // Object layout: 1 catalog, 2 pages, 3 font, then per page
-    // (page object, content object) pairs.
-    let mut objects: Vec<String> = Vec::new();
-    let kids: Vec<String> = (0..page_count)
-        .map(|index| format!("{} 0 R", 4 + index * 2))
-        .collect();
-    objects.push("<< /Type /Catalog /Pages 2 0 R >>".to_owned());
-    objects.push(format!(
-        "<< /Type /Pages /Kids [{}] /Count {page_count} >>",
-        kids.join(" ")
-    ));
-    objects.push("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>".to_owned());
+    // Encode content streams first so ToUnicode covers every glyph used.
+    let mut to_unicode: std::collections::BTreeMap<u16, char> = std::collections::BTreeMap::new();
+    let mut streams: Vec<String> = Vec::new();
     for index in 0..page_count {
-        let content_id = 5 + index * 2;
-        objects.push(format!(
-            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 842 595] \
-             /Resources << /Font << /F1 3 0 R >> >> /Contents {content_id} 0 R >>"
-        ));
         let mut stream = String::from("BT /F1 10 Tf 36 559 Td 13 TL\n");
         if let Some(page_lines) = pages.get(index) {
             for (line_index, line) in page_lines.iter().enumerate() {
-                let escaped = line
-                    .replace('\\', "\\\\")
-                    .replace('(', "\\(")
-                    .replace(')', "\\)");
-                let truncated: String = escaped.chars().take(150).collect();
+                let hex = pdf_encode_line(&font, line, &mut to_unicode);
                 if line_index == 0 {
-                    let _ = writeln!(stream, "({truncated}) Tj");
+                    let _ = writeln!(stream, "<{hex}> Tj");
                 } else {
-                    let _ = writeln!(stream, "T* ({truncated}) Tj");
+                    let _ = writeln!(stream, "T* <{hex}> Tj");
                 }
             }
         }
         stream.push_str("ET");
-        objects.push(format!(
-            "<< /Length {} >>\nstream\n{stream}\nendstream",
-            stream.len()
-        ));
+        streams.push(stream);
     }
 
-    let mut pdf = String::from("%PDF-1.4\n");
+    // ToUnicode CMap (bfchar blocks of <= 100 entries).
+    let mut cmap = String::from(
+        "/CIDInit /ProcSet findresource begin\n12 dict begin\nbegincmap\n\
+         /CIDSystemInfo << /Registry (Adobe) /Ordering (UCS) /Supplement 0 >> def\n\
+         /CMapName /Adobe-Identity-UCS def\n/CMapType 2 def\n\
+         1 begincodespacerange\n<0000> <FFFF>\nendcodespacerange\n",
+    );
+    let entries: Vec<(&u16, &char)> = to_unicode.iter().collect();
+    for block in entries.chunks(100) {
+        let _ = writeln!(cmap, "{} beginbfchar", block.len());
+        for (glyph, ch) in block {
+            let mut utf16 = [0_u16; 2];
+            let encoded = ch.encode_utf16(&mut utf16);
+            let hex: String = encoded.iter().fold(String::new(), |mut acc, unit| {
+                let _ = write!(acc, "{unit:04X}");
+                acc
+            });
+            let _ = writeln!(cmap, "<{glyph:04X}> <{hex}>");
+        }
+        cmap.push_str("endbfchar\n");
+    }
+    cmap.push_str("endcmap\nCMapName currentdict /CMap defineresource pop\nend\nend\n");
+
+    let scale = |value: i16| i32::from(value) * 1000 / i32::from(font.units_per_em.max(1));
+    let widths: Vec<String> = (0..font.num_glyphs)
+        .map(|glyph| font.width_1000(glyph).to_string())
+        .collect();
+    // Object layout: 1 catalog, 2 pages, 3 Type0 font, 4 CIDFont,
+    // 5 descriptor, 6 font file, 7 ToUnicode, then page/content pairs.
+    let mut objects: Vec<Vec<u8>> = Vec::new();
+    let kids: Vec<String> = (0..page_count)
+        .map(|index| format!("{} 0 R", 8 + index * 2))
+        .collect();
+    objects.push(b"<< /Type /Catalog /Pages 2 0 R >>".to_vec());
+    objects.push(
+        format!(
+            "<< /Type /Pages /Kids [{}] /Count {page_count} >>",
+            kids.join(" ")
+        )
+        .into_bytes(),
+    );
+    objects.push(
+        b"<< /Type /Font /Subtype /Type0 /BaseFont /DejaVuSans-VI \
+          /Encoding /Identity-H /DescendantFonts [4 0 R] /ToUnicode 7 0 R >>"
+            .to_vec(),
+    );
+    objects.push(
+        format!(
+            "<< /Type /Font /Subtype /CIDFontType2 /BaseFont /DejaVuSans-VI \
+             /CIDSystemInfo << /Registry (Adobe) /Ordering (Identity) /Supplement 0 >> \
+             /FontDescriptor 5 0 R /DW 1000 /W [0 [{}]] /CIDToGIDMap /Identity >>",
+            widths.join(" ")
+        )
+        .into_bytes(),
+    );
+    objects.push(
+        format!(
+            "<< /Type /FontDescriptor /FontName /DejaVuSans-VI /Flags 4 \
+             /FontBBox [{} {} {} {}] /Ascent {} /Descent {} /CapHeight 729 \
+             /StemV 80 /ItalicAngle 0 /FontFile2 6 0 R >>",
+            scale(font.bbox[0]),
+            scale(font.bbox[1]),
+            scale(font.bbox[2]),
+            scale(font.bbox[3]),
+            scale(font.ascender),
+            scale(font.descender),
+        )
+        .into_bytes(),
+    );
+    let mut font_object = format!(
+        "<< /Length {} /Length1 {} >>\nstream\n",
+        PDF_FONT.len(),
+        PDF_FONT.len()
+    )
+    .into_bytes();
+    font_object.extend_from_slice(PDF_FONT);
+    font_object.extend_from_slice(b"\nendstream");
+    objects.push(font_object);
+    objects.push(format!("<< /Length {} >>\nstream\n{cmap}endstream", cmap.len()).into_bytes());
+    for (index, stream) in streams.iter().enumerate() {
+        let content_id = 9 + index * 2;
+        objects.push(
+            format!(
+                "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 842 595] \
+                 /Resources << /Font << /F1 3 0 R >> >> /Contents {content_id} 0 R >>"
+            )
+            .into_bytes(),
+        );
+        objects.push(
+            format!(
+                "<< /Length {} >>\nstream\n{stream}\nendstream",
+                stream.len()
+            )
+            .into_bytes(),
+        );
+    }
+
+    let mut pdf: Vec<u8> = b"%PDF-1.4\n%\xE2\xE3\xCF\xD3\n".to_vec();
     let mut offsets = Vec::new();
     for (index, object) in objects.iter().enumerate() {
         offsets.push(pdf.len());
-        let _ = write!(pdf, "{} 0 obj\n{object}\nendobj\n", index + 1);
+        pdf.extend_from_slice(format!("{} 0 obj\n", index + 1).as_bytes());
+        pdf.extend_from_slice(object);
+        pdf.extend_from_slice(b"\nendobj\n");
     }
     let xref_start = pdf.len();
-    let _ = write!(pdf, "xref\n0 {}\n", objects.len() + 1);
-    pdf.push_str("0000000000 65535 f \n");
+    pdf.extend_from_slice(format!("xref\n0 {}\n", objects.len() + 1).as_bytes());
+    pdf.extend_from_slice(b"0000000000 65535 f \n");
     for offset in offsets {
-        let _ = writeln!(pdf, "{offset:010} 00000 n ");
+        pdf.extend_from_slice(format!("{offset:010} 00000 n \n").as_bytes());
     }
-    let _ = write!(
-        pdf,
-        "trailer\n<< /Size {} /Root 1 0 R >>\nstartxref\n{xref_start}\n%%EOF\n",
-        objects.len() + 1
+    pdf.extend_from_slice(
+        format!(
+            "trailer\n<< /Size {} /Root 1 0 R >>\nstartxref\n{xref_start}\n%%EOF\n",
+            objects.len() + 1
+        )
+        .as_bytes(),
     );
-    pdf.into_bytes()
+    pdf
 }
 
 #[cfg(test)]
@@ -461,5 +699,29 @@ mod tests {
         let csv = build_csv(&rows);
         assert!(String::from_utf8_lossy(&csv).contains("Khách mời"));
         assert_eq!(transliterate("Đám cưới"), "Dam cuoi");
+    }
+
+    #[test]
+    fn pdf_embeds_vietnamese_font_with_tounicode() {
+        let rows = vec![vec!["Nguyễn Thị Ệ".to_owned(), "Đám cưới ữ ớ ₫".to_owned()]];
+        let pdf = build_pdf("Danh sách khách mời", &rows);
+        let text = String::from_utf8_lossy(&pdf);
+        assert!(text.contains("/Subtype /Type0"), "Type0 font");
+        assert!(text.contains("/Subtype /CIDFontType2"), "CIDFontType2");
+        assert!(text.contains("/FontFile2"), "embedded font file");
+        assert!(text.contains("/ToUnicode"), "ToUnicode map");
+        assert!(text.contains("beginbfchar"), "bfchar entries");
+        // ToUnicode maps some glyph back to a Vietnamese codepoint
+        // (e.g. U+1EC6 Ệ or U+0110 Đ) — diacritics survive copy/paste.
+        assert!(
+            text.contains("<1EC6>") || text.contains("<0110>") || text.contains("<1EEF>"),
+            "Vietnamese codepoint in ToUnicode"
+        );
+        // Font asset itself parses and covers Vietnamese glyphs.
+        let font = TtfFont::parse(PDF_FONT).expect("embedded font parses");
+        for ch in ['Đ', 'á', 'ư', 'ớ', 'ữ', 'Ệ', '₫'] {
+            assert_ne!(font.glyph_id(PDF_FONT, u32::from(ch)), 0, "glyph for {ch}");
+        }
+        assert!(pdf.len() > PDF_FONT.len(), "font embedded in output");
     }
 }
