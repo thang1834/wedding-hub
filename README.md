@@ -8,9 +8,9 @@ nguyên, tồn kho → ngày cưới điều phối, check-in → quyết toán,
 sự kiện → dữ liệu giá và nhu cầu cho lần bán tiếp theo.
 
 > **Trạng thái hiện tại (18/12/2026): GĐ0 nền tảng + GĐ1 cặp đôi lập kế
-> hoạch/thiệp/RSVP + GĐ2 marketplace (tính năng 1–52, trừ #42 chờ
-> booking thật ở GĐ3) đã triển khai mã nguồn.** Backend Rust
-> Axum (`backend/`, migration PostgreSQL 0001–0004) và web Nuxt 4
+> hoạch/thiệp/RSVP + GĐ2 marketplace + GĐ3 đặt lịch/hợp đồng/thanh toán
+> (tính năng 1–72) đã triển khai mã nguồn.** Backend Rust
+> Axum (`backend/`, migration PostgreSQL 0001–0005) và web Nuxt 4
 > (`apps/web/`): hồ sơ cưới nhiều lễ, mời gia đình với quyền theo phần
 > (ngân sách/sổ mừng ẩn mặc định), checklist theo vùng miền/tôn giáo/quy
 > mô tự dời hạn khi đổi ngày, ngân sách hai nhà, khách mời theo hộ + nhập
@@ -23,14 +23,26 @@ sự kiện → dữ liệu giá và nhu cầu cho lần bán tiếp theo.
 > bàn SEO, RFQ chuẩn hoá chống spam/trùng, báo giá có phiên bản + so sánh,
 > nhắn tin gắn lead, coupon/ưu đãi lịch trống/combo, yêu thích/shortlist
 > chia sẻ, hồ sơ nhân sự tự do, gợi ý có lý do, báo cáo lead, kiểm duyệt
-> và cẩm nang cưới; đánh giá (#42) đã có mô hình + cổng điều kiện nhưng
-> chỉ mở khi có booking hoàn thành thật ở GĐ3 nên issue còn mở. **Chưa
-> triển khai production**, chưa có đặt lịch/thanh toán (GĐ3 trở đi vẫn là
-> thiết kế đích); thông báo email vẫn ở outbox, chưa nối SMTP thật (#10
-> còn mở). Phiên bản bắt đầu từ **1.0.0**; giai đoạn tiếp theo là **GĐ3**
-> (đặt lịch/hợp đồng/thanh toán, tính năng 53–72). Quyết định mở về địa
-> bàn mở đầu, mô hình kiếm tiền và giá vẫn chưa chốt; dữ liệu nhà cung cấp
-> demo được gắn nhãn demo, không phải số liệu thật.
+> và cẩm nang cưới. GĐ3 thêm lõi giao dịch: tài nguyên khan hiếm
+> (nhân sự/sảnh/phòng/váy/xe/thiết bị) với lịch khả dụng, blackout,
+> buffer và chống trùng lịch nguyên tử (khóa tư vấn + ràng buộc loại trừ
+> GiST trên PostgreSQL), hold có hạn tự giải phóng + danh sách chờ,
+> booking từ báo giá đã duyệt với máy trạng thái và lịch sử, hợp đồng
+> điện tử có phiên bản/hash/ký OTP (phụ lục là bản mới, bản đã ký bất
+> biến), lịch thanh toán phân biệt đặt cọc/thanh toán trước/ký quỹ tài
+> sản, VietQR EMVCo riêng từng khoản với mã đối soát, đối soát chuyển
+> khoản khớp mã + số tiền (không xác nhận bằng ảnh chụp), sổ cái, đổi
+> ngày/hủy/hoàn tiền theo bậc cấu hình kèm duyệt bốn mắt, hóa đơn/chứng
+> từ/thanh lý, hoa hồng + clawback + sao kê/payout, phát sinh tại sự
+> kiện và tranh chấp; hoàn thành booking mở đánh giá (#42) và đồng bộ
+> theo dõi nhà cung cấp (#33). Cặp đôi chuyển khoản thẳng cho nhà cung
+> cấp, nền tảng không giữ tiền. **Chưa triển khai production**; thông
+> báo email vẫn ở outbox, chưa nối SMTP thật (#10 còn mở). Phiên bản bắt
+> đầu từ **1.0.0**; giai đoạn tiếp theo là **GĐ4** (vận hành nhà cung
+> cấp, tính năng 73–94). Tỷ lệ cọc, thời hạn hold, bậc hoàn tiền và hoa
+> hồng trong code là **mặc định giả định chờ chủ dự án chốt**, cấu hình
+> được theo nhà cung cấp; địa bàn mở đầu, mô hình kiếm tiền và giá vẫn
+> chưa chốt; dữ liệu demo gắn nhãn demo, không phải số liệu thật.
 
 ## Năm phía của nền tảng
 

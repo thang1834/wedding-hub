@@ -11,6 +11,52 @@ bản bắt đầu từ **1.0.0** (khởi tạo tài liệu); từ GĐ0 các m�
 
 ### Added
 
+- GĐ3 đặt lịch, hợp đồng, thanh toán, hoàn tiền, hoa hồng (tính năng
+  53–72, kèm đóng #33/#42), chưa triển khai production:
+  - Tài nguyên khan hiếm (nhân sự/sảnh/phòng studio/váy/xe/thiết bị)
+    với lịch khả dụng, giờ làm việc, blackout và buffer chuẩn bị/di
+    chuyển/vệ sinh (#53); hold có hạn tự giải phóng, gia hạn theo chính
+    sách (#54); chống trùng lịch nguyên tử — khóa theo tài nguyên +
+    ràng buộc loại trừ GiST trên PostgreSQL, test đồng thời hai hold
+    chồng lịch chỉ một thành công (#55); booking nhiều hạng mục/tài
+    nguyên/địa điểm từ báo giá đã duyệt (#56) với máy trạng thái
+    inquiry→held→deposit_pending→confirmed→in_progress→completed/
+    cancelled/no_show/disputed, chặn chuyển trạng thái trái phép và
+    lịch sử đầy đủ (#57).
+  - Báo giá phiên bản mới thay bản cũ, duyệt/từ chối chốt phiên bản
+    (#58); hợp đồng điện tử render từ mẫu + dữ liệu booking/chính sách,
+    hash SHA-256, nhật ký xem/ký, ký OTP qua outbox, phụ lục là phiên
+    bản mới và bản đã ký bất biến (#59); biên nhận/phiếu xác nhận/thanh
+    lý sau quyết toán (#72).
+  - Lịch thanh toán nhiều mốc phân biệt đặt cọc/thanh toán trước/phần
+    còn lại/ký quỹ tài sản (#60, #63); VietQR EMVCo riêng từng khoản
+    thu với mã đối soát duy nhất (#61); đối soát chuyển khoản khớp mã +
+    đúng số tiền, chống trùng mã giao dịch, hàng đợi chưa khớp gán tay
+    kèm lý do/audit, không xác nhận bằng ảnh chụp (#62); sổ cái bút
+    toán cho mọi khoản thu/hoàn/hoa hồng.
+  - Đổi ngày/đổi hạng mục kiểm tra lại tài nguyên trước khi nhả ngày cũ,
+    chênh lệch mùa vụ/phí đổi ghi phụ lục (#64); hủy + hoàn tiền theo
+    bậc thời gian cấu hình (trừ chi phí phát sinh có chứng từ), bảo lưu
+    credit, duyệt bốn mắt trên ngưỡng cấu hình (#65); hóa đơn/chứng từ
+    thu phân biệt cọc/ký quỹ với thanh toán dịch vụ, hóa đơn điều chỉnh
+    (#66); hoa hồng nền tảng/đối tác ghi nhận khi hoàn thành, clawback
+    khi hoàn tiền, sao kê theo kỳ và payout (#67, #68); danh sách chờ
+    thông báo khi có chỗ trống (#69); phát sinh tại sự kiện xác nhận
+    tại chỗ trước quyết toán (#70); tranh chấp kèm bằng chứng và phân
+    xử của nền tảng (#71).
+  - Hoàn thành booking ghi sổ đăng ký mở đánh giá sau booking thật
+    (#42) và đồng bộ trạng thái theo dõi nhà cung cấp quoted→booked→
+    done gắn báo giá/booking thật (#33). Cặp đôi trả thẳng nhà cung
+    cấp, nền tảng không giữ tiền. Mọi con số mặc định (hold 48 giờ, cọc
+    30%, bậc hoàn 100/80/50/30/10/0, hoa hồng 5%, ngưỡng bốn mắt
+    5.000.000 VND) là **giả định chờ chủ dự án chốt**, cấu hình theo nhà
+    cung cấp và chụp vào booking/hợp đồng tại thời điểm đặt.
+  - Giao diện: chấp nhận báo giá → đặt lịch, danh sách/chi tiết booking
+    với đếm ngược hold, xem/ký hợp đồng OTP, trang thanh toán VietQR
+    (mã QR render phía client), hủy/dời lịch/tranh chấp/đánh giá; nhà
+    cung cấp quản lý lịch đặt/tài nguyên/chính sách/thanh toán-đối
+    soát/hoàn tiền/sao kê hoa hồng; quản trị xử lý tranh chấp/hoàn tiền.
+
 - GĐ2 marketplace: khám phá, lead/RFQ, coupon, đánh giá (tính năng
   35–52), chưa triển khai production:
   - Hồ sơ nhà cung cấp công khai + gói dịch vụ/bảng giá gồm/không gồm,
