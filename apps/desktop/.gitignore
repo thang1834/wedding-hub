@@ -1,0 +1,4 @@
+# Tauri sinh schema/cấu hình nền tảng vào đây khi build
+src-tauri/gen/
+# Chỉ cần @tauri-apps/cli; không commit node_modules của shell desktop
+node_modules/

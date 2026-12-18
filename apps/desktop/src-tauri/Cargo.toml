@@ -1,0 +1,24 @@
+[package]
+name = "wedding-hub-desktop"
+version = "1.0.0"
+edition = "2021"
+description = "Wedding Hub desktop (Tauri 2, feature 101 remainder) — wraps the shared Nuxt frontend in apps/web"
+license = "MIT"
+
+[lib]
+name = "wedding_hub_desktop_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[features]
+# The GUI shell needs system webview libraries (webkit2gtk-4.1 on Linux).
+# Plain logic in `src/lib.rs` carries no Tauri types, so it can be
+# checked and tested headlessly: `cargo test --no-default-features`.
+default = ["gui"]
+gui = ["dep:tauri", "dep:tauri-build"]
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+tauri = { version = "2", optional = true }
+
+[build-dependencies]
+tauri-build = { version = "2", optional = true }

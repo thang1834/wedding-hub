@@ -1,0 +1,41 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Wedding Hub",
+  "version": "1.0.0",
+  "identifier": "vn.weddinghub.app",
+  "build": {
+    "beforeDevCommand": "npm --prefix ../web run dev",
+    "devUrl": "http://localhost:3000",
+    "beforeBuildCommand": "cd ../web && npx nuxt generate",
+    "frontendDist": "../../web/.output/public"
+  },
+  "app": {
+    "windows": [
+      {
+        "label": "main",
+        "title": "Wedding Hub",
+        "width": 1280,
+        "height": 800,
+        "minWidth": 800,
+        "minHeight": 560
+      }
+    ],
+    "security": {
+      "csp": "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; font-src 'self' data:; connect-src 'self' ipc: http://ipc.localhost http://localhost:8080 https: wss:; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'"
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": "all",
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.icns",
+      "icons/icon.ico"
+    ],
+    "category": "Lifestyle",
+    "shortDescription": "Wedding Hub — kế hoạch cưới và đặt lịch nhà cung cấp",
+    "longDescription": "Wedding Hub desktop (Tauri 2): vỏ ứng dụng máy tính bọc giao diện web Nuxt dùng chung ở apps/web. Bản dựng hiện tại chưa ký số (unsigned); phát hành lên store và push notification trên thiết bị thật là việc bên ngoài, chưa nằm trong scaffold này."
+  }
+}

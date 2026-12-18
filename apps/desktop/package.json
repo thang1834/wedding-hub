@@ -1,0 +1,15 @@
+{
+  "description": "Wedding Hub desktop shell (Tauri 2). Wraps the Nuxt frontend in ../web; unsigned scaffold, no store publishing.",
+  "devDependencies": {
+    "@tauri-apps/cli": "^2"
+  },
+  "name": "@wedding-hub/desktop",
+  "private": true,
+  "scripts": {
+    "build": "tauri build",
+    "check:headless": "cargo test --manifest-path src-tauri/Cargo.toml --no-default-features",
+    "dev": "tauri dev",
+    "tauri": "tauri"
+  },
+  "version": "1.0.0"
+}
