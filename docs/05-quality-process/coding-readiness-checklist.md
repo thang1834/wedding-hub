@@ -4,6 +4,11 @@
 > [feature-catalog.md](../01-product/feature-catalog.md). Chưa qua cổng thì
 > chưa code phần phụ thuộc quyết định đó; phần không phụ thuộc vẫn làm được
 > nếu ghi rõ giả định.
+>
+> Trạng thái 18/12/2026: chủ dự án đã cho phép code, GĐ0 nền tảng đã triển
+> khai (backend Rust Axum, web Nuxt 4, CI tài liệu/backend/frontend). Các
+> quyết định mở ở mục 2 (địa bàn, mô hình kiếm tiền, giá, chính sách tiền)
+> vẫn chưa chốt và vẫn chặn phần phụ thuộc ở các giai đoạn sau.
 
 ## 1. Nguyên tắc cổng giai đoạn
 

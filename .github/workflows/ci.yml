@@ -23,3 +23,68 @@ jobs:
         run: python scripts/check_links.py
       - name: Catalog đủ 112 tính năng (dry-run, không gọi API)
         run: python scripts/create_issues.py --dry-run
+
+  kiem-tra-backend:
+    name: Kiểm tra backend Rust (fmt, clippy, test)
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: wedding_hub_test
+          POSTGRES_PASSWORD: wedding_hub_test
+          POSTGRES_DB: wedding_hub_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U wedding_hub_test -d wedding_hub_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      # Chỉ dùng trong CI với Postgres service ở trên; không phải secret thật.
+      DATABASE_URL: postgres://wedding_hub_test:wedding_hub_test@localhost:5432/wedding_hub_test
+      # Giá trị giả chỉ cho CI (>= 32 ký tự theo yêu cầu fail-fast của backend),
+      # không dùng ở bất kỳ môi trường thật nào.
+      JWT_SECRET: ci-only-test-secret-at-least-32-characters
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: backend
+      - name: Kiểm tra định dạng (cargo fmt)
+        run: cargo fmt --check
+      - name: Kiểm tra lint (cargo clippy)
+        run: cargo clippy --all-targets -- -D warnings
+      # Test dùng store trong bộ nhớ (in-memory) làm mặc định; DATABASE_URL ở
+      # trên cho phép test tích hợp/smoke migration chạy trên PostgreSQL thật
+      # trong CI nếu có test như vậy. Không có DATABASE_URL thì backend vẫn
+      # chạy/test được với fallback trong bộ nhớ (chỉ dành cho dev/test).
+      - name: Chạy test backend (cargo test)
+        run: cargo test
+
+  kiem-tra-frontend:
+    name: Kiểm tra frontend Nuxt (typecheck, build)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apps/web
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: apps/web/package-lock.json
+      - name: Cài dependency (npm ci)
+        run: npm ci
+      - name: Kiểm tra kiểu (npm run typecheck)
+        run: npm run typecheck
+      - name: Build frontend (npm run build)
+        run: npm run build

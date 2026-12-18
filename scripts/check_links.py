@@ -19,9 +19,12 @@ LINK = re.compile(r"!?\[[^\]]*\]\(([^)\s]+)(?:\s+\"[^\"]*\")?\)")
 SKIP_PREFIXES = ("http://", "https://", "mailto:", "tel:", "data:", "#")
 
 
+SKIP_DIRS = {".git", "node_modules", "target", ".nuxt", ".output", ".data"}
+
+
 def markdown_files() -> list[Path]:
     return sorted(
-        md for md in ROOT.rglob("*.md") if ".git" not in md.parts
+        md for md in ROOT.rglob("*.md") if not SKIP_DIRS.intersection(md.parts)
     )
 
 

@@ -7,11 +7,15 @@ lập kế hoạch nhiều lễ → tìm nhà cung cấp còn lịch thật → 
 nguyên, tồn kho → ngày cưới điều phối, check-in → quyết toán, đánh giá sau
 sự kiện → dữ liệu giá và nhu cầu cho lần bán tiếp theo.
 
-> **Trạng thái hiện tại (17/12/2026): khởi tạo tài liệu.**
-> Repo hiện chỉ chứa tài liệu thiết kế, **chưa có mã nguồn ứng dụng** và chưa
-> có bản chạy thử. Mọi mô tả tính năng, API và cấu trúc thư mục là **thiết kế
-> đích**, không phải hệ thống đang vận hành. Phiên bản bắt đầu từ **1.0.0**.
-> Việc code chỉ bắt đầu khi chủ dự án yêu cầu, theo từng giai đoạn GĐ0–GĐ5.
+> **Trạng thái hiện tại (18/12/2026): GĐ0 nền tảng đã triển khai mã nguồn.**
+> Backend Rust Axum (`backend/`) gồm migration PostgreSQL, xác thực/JWT,
+> RBAC, tổ chức nhà cung cấp, taxonomy/địa bàn, media, thông báo và audit
+> log; khung web Nuxt 4 (`apps/web/`) cho trang công khai và dashboard.
+> Đây là nền tảng của tính năng 1–14, **chưa triển khai production** và
+> chưa có tính năng nghiệp vụ GĐ1 trở đi — mô tả các giai đoạn sau vẫn là
+> thiết kế đích. Phiên bản bắt đầu từ **1.0.0**; giai đoạn tiếp theo là
+> **GĐ1** (cặp đôi lập kế hoạch + thiệp/RSVP, tính năng 15–34). Quyết định
+> mở về địa bàn mở đầu, mô hình kiếm tiền và giá vẫn chưa chốt.
 
 ## Năm phía của nền tảng
 
@@ -80,23 +84,60 @@ viết **tiếng Anh chuyên nghiệp**; tiếng Việt chỉ cho chuỗi hiển
 dùng và tài liệu — chi tiết ở [conventions.md](docs/05-quality-process/conventions.md)
 và [glossary.md](docs/01-product/glossary.md).
 
-### Cấu trúc monorepo dự kiến
+### Cấu trúc monorepo
 
 ```text
-backend/            # Rust API (Axum + sqlx), module theo domain
+backend/            # Rust API (Axum + sqlx), module theo domain — đã có (GĐ0)
 apps/
-  web/              # Nuxt 4 + Nuxt UI v4 (SSR công khai + dashboard)
-  mobile/           # Tauri 2 (giai đoạn sau)
-packages/
-  ui/               # Design system Vue dùng chung
-  api-client/       # Client TypeScript sinh từ OpenAPI
-  shared/           # Type, hằng số, tiện ích dùng chung
-docs/               # Tài liệu thiết kế (thư mục hiện có)
+  web/              # Nuxt 4 + Nuxt UI v4 (SSR công khai + dashboard) — đã có (GĐ0)
+  mobile/           # Tauri 2 (giai đoạn sau, chưa có)
+packages/           # ui / api-client / shared dùng chung (giai đoạn sau, chưa có)
+docs/               # Tài liệu thiết kế
 scripts/            # Kiểm tra tài liệu (link nội bộ, catalog)
 DESIGN.md           # Định hướng thiết kế
 ```
 
-Cấu trúc trên là thiết kế đích; các thư mục code chưa tồn tại trong repo.
+Chi tiết từng phần: [backend/README.md](backend/README.md),
+[apps/web/README.md](apps/web/README.md).
+
+## Chạy thử ở máy local (GĐ0)
+
+Biến môi trường mẫu ở [.env.example](.env.example) (chỉ placeholder, không
+commit `.env` thật). Backend fail-fast: **`JWT_SECRET` bắt buộc** (tối thiểu
+32 ký tự) ở mọi môi trường. `DATABASE_URL`, `REDIS_URL` và S3 **tùy chọn
+khi dev/test** — thiếu thì backend dùng store/cache/hàng đợi trong bộ nhớ
+và thư mục media local (dữ liệu mất khi khởi động lại); ở production các
+biến này bắt buộc, riêng thiếu `DATABASE_URL` thì backend không khởi động.
+
+Backend (mặc định `127.0.0.1:8080`):
+
+```bash
+cd backend
+JWT_SECRET=dev-secret-that-is-at-least-32-characters cargo run
+# Có PostgreSQL thật thì thêm DATABASE_URL=postgres://... để chạy migration
+# sqlx trong backend/migrations và dùng store PostgreSQL thay bộ nhớ.
+```
+
+Frontend (mặc định `http://localhost:3000`):
+
+```bash
+cd apps/web
+npm install
+npm run dev
+```
+
+Kiểm thử:
+
+```bash
+cd backend && cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test
+cd apps/web && npm run typecheck && npm run build
+python3 scripts/check_links.py && python3 scripts/create_issues.py --dry-run
+```
+
+Chưa kiểm chứng với hạ tầng thật ngoài CI: PostgreSQL thật chỉ chạy trong
+CI (service `postgres:16` kèm `cargo test`); S3, SMTP và Redis thật chưa
+được kiểm chứng đầu-cuối — khi chưa cấu hình, media lưu local, thông báo
+email và cache/hàng đợi dùng fallback dev. Chưa triển khai production.
 
 ## Kế hoạch theo giai đoạn
 
@@ -135,10 +176,10 @@ Mục lục đầy đủ mọi file tài liệu: [docs/README.md](docs/README.md
 | [docs/adr/README.md](docs/adr/README.md) | Quyết định kiến trúc ADR-0001 đến ADR-0010 |
 | [CHANGELOG.md](CHANGELOG.md) | Lịch sử thay đổi tài liệu và kế hoạch |
 
-## Kiểm tra tài liệu
+## Kiểm tra tài liệu và CI
 
-Repo ở giai đoạn tài liệu; kiểm tra tự động hiện nay gồm kiểm tra link nội bộ
-và tính nhất quán của catalog:
+Kiểm tra tự động gồm kiểm tra link nội bộ, tính nhất quán của catalog, và
+từ GĐ0 thêm kiểm tra mã nguồn backend/frontend:
 
 ```bash
 python3 scripts/check_links.py
@@ -149,7 +190,10 @@ python3 scripts/create_issues.py --dry-run
 trong repo và mọi file `.md` không rỗng, mở đầu bằng tiêu đề `#`.
 `create_issues.py --dry-run` kiểm tra catalog đủ 112 tính năng, đánh số 1–112
 không trùng không thiếu và đúng khoảng từng giai đoạn, không gọi GitHub API.
-CI (`.github/workflows/ci.yml`) chạy cả hai kiểm tra này; workflow
+CI (`.github/workflows/ci.yml`) chạy song song ba job: tài liệu (hai kiểm
+tra trên), backend (`cargo fmt --check`, `cargo clippy --all-targets --
+-D warnings`, `cargo test` với PostgreSQL 16 thật) và frontend
+(`npm ci`, `npm run typecheck`, `npm run build`); workflow
 `.github/workflows/tao-issue.yml` tạo issue từ catalog khi được kích hoạt.
 
 ## Nguyên tắc không thương lượng

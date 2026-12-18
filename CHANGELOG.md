@@ -4,15 +4,46 @@ Mọi thay đổi đáng chú ý của Wedding Hub được ghi tại đây.
 
 Định dạng theo [Keep a Changelog](https://keepachangelog.com/vi/1.1.0/) và
 dự án tuân theo [Semantic Versioning](https://semver.org/lang/vi/). Phiên
-bản bắt đầu từ **1.0.0**; giai đoạn tài liệu khởi tạo chưa có mã nguồn ứng
-dụng nên các mục dưới đây ghi thay đổi tài liệu và quyết định sản phẩm.
+bản bắt đầu từ **1.0.0** (khởi tạo tài liệu); từ GĐ0 các mục ghi cả thay
+đổi mã nguồn, tài liệu và quyết định sản phẩm.
 
 ## [Unreleased]
 
 ### Added
 
-- (Chưa có mục nào. Ghi thay đổi tài liệu/quyết định mới tại đây trước khi
-  phát hành phiên bản tiếp theo.)
+- GĐ0 nền tảng (tính năng 1–14) bắt đầu có mã nguồn, chưa phát hành và chưa
+  triển khai production:
+  - Backend Rust Axum modular monolith (#1), cấu hình môi trường fail-fast
+    (`JWT_SECRET` bắt buộc, tối thiểu 32 ký tự); PostgreSQL + migration sqlx
+    và cách ly đa tenant theo `organization_id` (#2), với store trong bộ nhớ
+    làm fallback chỉ cho dev/test khi chưa có `DATABASE_URL`.
+  - Redis cho cache, hàng đợi job nền và giới hạn tần suất (#3), có fallback
+    trong bộ nhớ khi chưa cấu hình `REDIS_URL` ở dev/test.
+  - Tài khoản, đăng ký/đăng nhập, xác thực và đặt lại mật khẩu (#4); phiên
+    JWT với refresh rotation và thu hồi theo thiết bị (#5); RBAC theo vai
+    trò và phạm vi dữ liệu (#6).
+  - Tổ chức nhà cung cấp, chi nhánh và thành viên thuộc nhiều tổ chức (#7);
+    danh mục taxonomy dịch vụ cưới và địa bàn tỉnh/thành, quận/huyện (#8).
+  - Tải lên và quản lý media qua object storage S3-compatible (#9), fallback
+    thư mục local khi dev; thông báo email và trong ứng dụng (#10); audit
+    log cho hành động quản trị và thay đổi nhạy cảm (#11).
+  - Khung frontend Nuxt 4 với design system và trang công khai SSR (#12);
+    healthcheck, logging cấu trúc và CI kiểm tra tài liệu, backend
+    (fmt/clippy/test trên PostgreSQL thật trong CI) và frontend
+    (typecheck/build) (#13); dữ liệu mẫu demo và seed danh mục/địa bàn
+    (#14, chỉ bật ở dev/demo qua `SEED_DEMO_DATA`).
+- `backend/README.md` và `apps/web/README.md` hướng dẫn chạy/kiểm thử từng
+  phần; `.env.example` bổ sung `MEDIA_LOCAL_DIR`, `MEDIA_MAX_UPLOAD_BYTES`,
+  `RATE_LIMIT_AUTH_PER_MINUTE` và ghi rõ biến nào tùy chọn khi dev, bắt buộc
+  ở production.
+
+### Notes
+
+- Các mặc định giả định trong GĐ0 (thời hạn token, giới hạn tần suất xác
+  thực, giới hạn dung lượng tải lên, fallback trong bộ nhớ/local khi dev)
+  chỉ để chạy nền tảng; quyết định mở về địa bàn mở đầu, mô hình kiếm tiền,
+  giá thuê bao/hoa hồng và chính sách tiền vẫn **chưa chốt — cần chủ dự án
+  quyết**, không suy ra từ mặc định trong code.
 
 ## [1.0.0] - 2026-12-17
 
