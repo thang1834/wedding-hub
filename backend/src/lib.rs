@@ -1,0 +1,22 @@
+//! Wedding Hub backend (GĐ0): auth, organizations, media, notifications.
+//!
+//! English identifiers/comments; user-facing messages are Vietnamese.
+
+pub mod audit;
+pub mod auth;
+pub mod cache;
+pub mod config;
+pub mod error;
+pub mod media;
+pub mod models;
+pub mod notifications;
+pub mod orgs;
+pub mod pg;
+pub mod rbac;
+pub mod routes;
+pub mod seed_data;
+pub mod state;
+pub mod store;
+
+pub use routes::build_app;
+pub use state::AppState;

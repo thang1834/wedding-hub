@@ -1,0 +1,830 @@
+//! PostgreSQL store (feature #2). Runtime sqlx queries only (no `query!`
+//! macros, so the crate builds without a live database or offline cache).
+//! Tenant-owned queries always filter by `organization_id`.
+
+use crate::config::AppConfig;
+use crate::error::{ApiError, ApiResult};
+use crate::models::{
+    AuditEntry, Branch, ChecklistTemplate, District, MediaAsset, Membership, Notification,
+    OneTimeToken, Organization, Province, RefreshToken, ServiceCategory, User,
+};
+use crate::store::{SharedStore, Store};
+use async_trait::async_trait;
+use sqlx::postgres::{PgPool, PgPoolOptions, PgRow};
+use sqlx::Row;
+use sqlx::SqlSafeStr;
+use std::sync::Arc;
+use uuid::Uuid;
+
+pub struct PgStore {
+    pool: PgPool,
+}
+
+/// Connect and run embedded migrations. Returns a plain error string for
+/// startup (fail-fast in main) rather than an API envelope.
+pub async fn connect_and_migrate(config: &AppConfig) -> Result<SharedStore, String> {
+    let database_url = config
+        .database_url
+        .as_deref()
+        .ok_or_else(|| "DATABASE_URL is not set".to_owned())?;
+    let pool = PgPoolOptions::new()
+        .max_connections(config.database_max_connections)
+        .connect(database_url)
+        .await
+        .map_err(|e| format!("failed to connect to PostgreSQL: {e}"))?;
+    // Embedded migrations without the `migrate!` macro (the crate is built
+    // without sqlx's `macros` feature): same files, same checksums, same
+    // `_sqlx_migrations` bookkeeping as the macro would produce.
+    let migrator = sqlx::migrate::Migrator {
+        migrations: std::borrow::Cow::Owned(vec![
+            sqlx::migrate::Migration::new(
+                1,
+                "init".into(),
+                sqlx::migrate::MigrationType::Simple,
+                include_str!("../migrations/0001_init.sql").into_sql_str(),
+                false,
+            ),
+            sqlx::migrate::Migration::new(
+                2,
+                "seed reference".into(),
+                sqlx::migrate::MigrationType::Simple,
+                include_str!("../migrations/0002_seed_reference.sql").into_sql_str(),
+                false,
+            ),
+        ]),
+        ..sqlx::migrate::Migrator::DEFAULT
+    };
+    migrator
+        .run(&pool)
+        .await
+        .map_err(|e| format!("failed to run migrations: {e}"))?;
+    Ok(Arc::new(PgStore { pool }))
+}
+
+/// Map a sqlx error to the API envelope, translating unique violations to
+/// the stable conflict codes by constraint/index name when available.
+fn map_error(context: &str, error: &sqlx::Error) -> ApiError {
+    if let sqlx::Error::Database(db) = error {
+        if db.is_unique_violation() {
+            return match db.constraint() {
+                Some("users_email_unique") => {
+                    ApiError::conflict("EMAIL_TAKEN", "Email này đã được đăng ký.")
+                }
+                Some("users_phone_unique") => {
+                    ApiError::conflict("PHONE_TAKEN", "Số điện thoại này đã được đăng ký.")
+                }
+                Some("organization_members_active_unique") => ApiError::conflict(
+                    "MEMBERSHIP_EXISTS",
+                    "Người này đã là thành viên của tổ chức.",
+                ),
+                Some("organizations_slug_key") => {
+                    ApiError::conflict("SLUG_TAKEN", "Đường dẫn (slug) này đã được sử dụng.")
+                }
+                _ => ApiError::conflict("CONFLICT", "Dữ liệu đã tồn tại hoặc bị trùng."),
+            };
+        }
+    }
+    ApiError::internal(context, error)
+}
+
+fn user_from_row(row: &PgRow) -> User {
+    User {
+        id: row.get("id"),
+        email: row.get("email"),
+        phone: row.get("phone"),
+        password_hash: row.get("password_hash"),
+        display_name: row.get("display_name"),
+        email_verified_at: row.get("email_verified_at"),
+        phone_verified_at: row.get("phone_verified_at"),
+        platform_role: row.get("platform_role"),
+        status: row.get("status"),
+        created_at: row.get("created_at"),
+    }
+}
+
+fn refresh_token_from_row(row: &PgRow) -> RefreshToken {
+    RefreshToken {
+        id: row.get("id"),
+        user_id: row.get("user_id"),
+        token_hash: row.get("token_hash"),
+        device_label: row.get("device_label"),
+        expires_at: row.get("expires_at"),
+        revoked_at: row.get("revoked_at"),
+        replaced_by: row.get("replaced_by"),
+        created_at: row.get("created_at"),
+        last_used_at: row.get("last_used_at"),
+    }
+}
+
+fn one_time_token_from_row(row: &PgRow) -> OneTimeToken {
+    OneTimeToken {
+        id: row.get("id"),
+        user_id: row.get("user_id"),
+        purpose: row.get("purpose"),
+        token_hash: row.get("token_hash"),
+        expires_at: row.get("expires_at"),
+        used_at: row.get("used_at"),
+        created_at: row.get("created_at"),
+    }
+}
+
+fn organization_from_row(row: &PgRow) -> Organization {
+    Organization {
+        id: row.get("id"),
+        name: row.get("name"),
+        slug: row.get("slug"),
+        kind: row.get("kind"),
+        status: row.get("status"),
+        created_by: row.get("created_by"),
+        created_at: row.get("created_at"),
+    }
+}
+
+fn branch_from_row(row: &PgRow) -> Branch {
+    Branch {
+        id: row.get("id"),
+        organization_id: row.get("organization_id"),
+        name: row.get("name"),
+        address: row.get("address"),
+        province_code: row.get("province_code"),
+        phone: row.get("phone"),
+        is_primary: row.get("is_primary"),
+        created_at: row.get("created_at"),
+    }
+}
+
+fn membership_from_row(row: &PgRow) -> Membership {
+    Membership {
+        id: row.get("id"),
+        organization_id: row.get("organization_id"),
+        user_id: row.get("user_id"),
+        role: row.get("role"),
+        branch_id: row.get("branch_id"),
+        status: row.get("status"),
+        created_at: row.get("created_at"),
+    }
+}
+
+fn media_from_row(row: &PgRow) -> MediaAsset {
+    MediaAsset {
+        id: row.get("id"),
+        organization_id: row.get("organization_id"),
+        owner_user_id: row.get("owner_user_id"),
+        storage_key: row.get("storage_key"),
+        original_filename: row.get("original_filename"),
+        content_type: row.get("content_type"),
+        size_bytes: row.get("size_bytes"),
+        status: row.get("status"),
+        visibility: row.get("visibility"),
+        variants: row.get("variants"),
+        created_at: row.get("created_at"),
+    }
+}
+
+fn notification_from_row(row: &PgRow) -> Notification {
+    Notification {
+        id: row.get("id"),
+        user_id: row.get("user_id"),
+        organization_id: row.get("organization_id"),
+        channel: row.get("channel"),
+        event_type: row.get("event_type"),
+        title: row.get("title"),
+        body: row.get("body"),
+        status: row.get("status"),
+        created_at: row.get("created_at"),
+        sent_at: row.get("sent_at"),
+    }
+}
+
+fn audit_from_row(row: &PgRow) -> AuditEntry {
+    AuditEntry {
+        id: row.get("id"),
+        organization_id: row.get("organization_id"),
+        actor_user_id: row.get("actor_user_id"),
+        action: row.get("action"),
+        resource_type: row.get("resource_type"),
+        resource_id: row.get("resource_id"),
+        details: row.get("details"),
+        created_at: row.get("created_at"),
+    }
+}
+
+#[async_trait]
+impl Store for PgStore {
+    fn kind(&self) -> &'static str {
+        "postgres"
+    }
+
+    async fn create_user(&self, user: User) -> ApiResult<User> {
+        sqlx::query(
+            "INSERT INTO users (id, email, phone, password_hash, display_name, \
+             email_verified_at, phone_verified_at, platform_role, status, created_at) \
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)",
+        )
+        .bind(user.id)
+        .bind(&user.email)
+        .bind(&user.phone)
+        .bind(&user.password_hash)
+        .bind(&user.display_name)
+        .bind(user.email_verified_at)
+        .bind(user.phone_verified_at)
+        .bind(&user.platform_role)
+        .bind(&user.status)
+        .bind(user.created_at)
+        .execute(&self.pool)
+        .await
+        .map_err(|e| map_error("create user", &e))?;
+        Ok(user)
+    }
+
+    async fn user_by_id(&self, id: Uuid) -> ApiResult<Option<User>> {
+        let row = sqlx::query("SELECT id, email, phone, password_hash, display_name, email_verified_at, phone_verified_at, platform_role, status, created_at FROM users WHERE id = $1")
+            .bind(id)
+            .fetch_optional(&self.pool)
+            .await
+            .map_err(|e| map_error("user by id", &e))?;
+        Ok(row.as_ref().map(user_from_row))
+    }
+
+    async fn user_by_email(&self, email: &str) -> ApiResult<Option<User>> {
+        let row = sqlx::query("SELECT id, email, phone, password_hash, display_name, email_verified_at, phone_verified_at, platform_role, status, created_at FROM users WHERE lower(email) = lower($1)")
+        .bind(email)
+        .fetch_optional(&self.pool)
+        .await
+        .map_err(|e| map_error("user by email", &e))?;
+        Ok(row.as_ref().map(user_from_row))
+    }
+
+    async fn user_by_phone(&self, phone: &str) -> ApiResult<Option<User>> {
+        let row = sqlx::query("SELECT id, email, phone, password_hash, display_name, email_verified_at, phone_verified_at, platform_role, status, created_at FROM users WHERE phone = $1")
+        .bind(phone)
+        .fetch_optional(&self.pool)
+        .await
+        .map_err(|e| map_error("user by phone", &e))?;
+        Ok(row.as_ref().map(user_from_row))
+    }
+
+    async fn update_user(&self, user: &User) -> ApiResult<()> {
+        sqlx::query(
+            "UPDATE users SET email = $2, phone = $3, password_hash = $4, \
+             display_name = $5, email_verified_at = $6, phone_verified_at = $7, \
+             platform_role = $8, status = $9, updated_at = now() WHERE id = $1",
+        )
+        .bind(user.id)
+        .bind(&user.email)
+        .bind(&user.phone)
+        .bind(&user.password_hash)
+        .bind(&user.display_name)
+        .bind(user.email_verified_at)
+        .bind(user.phone_verified_at)
+        .bind(&user.platform_role)
+        .bind(&user.status)
+        .execute(&self.pool)
+        .await
+        .map_err(|e| map_error("update user", &e))?;
+        Ok(())
+    }
+
+    async fn create_refresh_token(&self, token: RefreshToken) -> ApiResult<()> {
+        sqlx::query(
+            "INSERT INTO refresh_tokens (id, user_id, token_hash, device_label, \
+             expires_at, revoked_at, replaced_by, created_at, last_used_at) \
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)",
+        )
+        .bind(token.id)
+        .bind(token.user_id)
+        .bind(&token.token_hash)
+        .bind(&token.device_label)
+        .bind(token.expires_at)
+        .bind(token.revoked_at)
+        .bind(token.replaced_by)
+        .bind(token.created_at)
+        .bind(token.last_used_at)
+        .execute(&self.pool)
+        .await
+        .map_err(|e| map_error("create refresh token", &e))?;
+        Ok(())
+    }
+
+    async fn refresh_token_by_hash(&self, hash: &str) -> ApiResult<Option<RefreshToken>> {
+        let row = sqlx::query("SELECT id, user_id, token_hash, device_label, expires_at, revoked_at, replaced_by, created_at, last_used_at FROM refresh_tokens WHERE token_hash = $1")
+        .bind(hash)
+        .fetch_optional(&self.pool)
+        .await
+        .map_err(|e| map_error("refresh token by hash", &e))?;
+        Ok(row.as_ref().map(refresh_token_from_row))
+    }
+
+    async fn update_refresh_token(&self, token: &RefreshToken) -> ApiResult<()> {
+        sqlx::query(
+            "UPDATE refresh_tokens SET revoked_at = $2, replaced_by = $3, \
+             last_used_at = $4 WHERE id = $1",
+        )
+        .bind(token.id)
+        .bind(token.revoked_at)
+        .bind(token.replaced_by)
+        .bind(token.last_used_at)
+        .execute(&self.pool)
+        .await
+        .map_err(|e| map_error("update refresh token", &e))?;
+        Ok(())
+    }
+
+    async fn refresh_tokens_for_user(&self, user_id: Uuid) -> ApiResult<Vec<RefreshToken>> {
+        let rows = sqlx::query(
+            "SELECT id, user_id, token_hash, device_label, expires_at, revoked_at, replaced_by, created_at, last_used_at FROM refresh_tokens WHERE user_id = $1 ORDER BY created_at DESC",
+        )
+        .bind(user_id)
+        .fetch_all(&self.pool)
+        .await
+        .map_err(|e| map_error("refresh tokens for user", &e))?;
+        Ok(rows.iter().map(refresh_token_from_row).collect())
+    }
+
+    async fn revoke_all_refresh_tokens(&self, user_id: Uuid) -> ApiResult<()> {
+        sqlx::query(
+            "UPDATE refresh_tokens SET revoked_at = now() \
+             WHERE user_id = $1 AND revoked_at IS NULL",
+        )
+        .bind(user_id)
+        .execute(&self.pool)
+        .await
+        .map_err(|e| map_error("revoke refresh tokens", &e))?;
+        Ok(())
+    }
+
+    async fn create_one_time_token(&self, token: OneTimeToken) -> ApiResult<()> {
+        sqlx::query(
+            "INSERT INTO one_time_tokens (id, user_id, purpose, token_hash, \
+             expires_at, used_at, created_at) VALUES ($1, $2, $3, $4, $5, $6, $7)",
+        )
+        .bind(token.id)
+        .bind(token.user_id)
+        .bind(&token.purpose)
+        .bind(&token.token_hash)
+        .bind(token.expires_at)
+        .bind(token.used_at)
+        .bind(token.created_at)
+        .execute(&self.pool)
+        .await
+        .map_err(|e| map_error("create one-time token", &e))?;
+        Ok(())
+    }
+
+    async fn one_time_token_by_hash(
+        &self,
+        purpose: &str,
+        hash: &str,
+    ) -> ApiResult<Option<OneTimeToken>> {
+        let row = sqlx::query(
+            "SELECT id, user_id, purpose, token_hash, expires_at, used_at, created_at \
+             FROM one_time_tokens WHERE purpose = $1 AND token_hash = $2",
+        )
+        .bind(purpose)
+        .bind(hash)
+        .fetch_optional(&self.pool)
+        .await
+        .map_err(|e| map_error("one-time token by hash", &e))?;
+        Ok(row.as_ref().map(one_time_token_from_row))
+    }
+
+    async fn update_one_time_token(&self, token: &OneTimeToken) -> ApiResult<()> {
+        sqlx::query("UPDATE one_time_tokens SET used_at = $2 WHERE id = $1")
+            .bind(token.id)
+            .bind(token.used_at)
+            .execute(&self.pool)
+            .await
+            .map_err(|e| map_error("update one-time token", &e))?;
+        Ok(())
+    }
+
+    async fn create_organization(&self, org: Organization) -> ApiResult<Organization> {
+        sqlx::query(
+            "INSERT INTO organizations (id, name, slug, kind, status, created_by, created_at) \
+             VALUES ($1, $2, $3, $4, $5, $6, $7)",
+        )
+        .bind(org.id)
+        .bind(&org.name)
+        .bind(&org.slug)
+        .bind(&org.kind)
+        .bind(&org.status)
+        .bind(org.created_by)
+        .bind(org.created_at)
+        .execute(&self.pool)
+        .await
+        .map_err(|e| map_error("create organization", &e))?;
+        Ok(org)
+    }
+
+    async fn organization_by_id(&self, id: Uuid) -> ApiResult<Option<Organization>> {
+        let row = sqlx::query(
+            "SELECT id, name, slug, kind, status, created_by, created_at \
+             FROM organizations WHERE id = $1",
+        )
+        .bind(id)
+        .fetch_optional(&self.pool)
+        .await
+        .map_err(|e| map_error("organization by id", &e))?;
+        Ok(row.as_ref().map(organization_from_row))
+    }
+
+    async fn update_organization(&self, org: &Organization) -> ApiResult<()> {
+        sqlx::query(
+            "UPDATE organizations SET name = $2, slug = $3, kind = $4, status = $5 \
+             WHERE id = $1",
+        )
+        .bind(org.id)
+        .bind(&org.name)
+        .bind(&org.slug)
+        .bind(&org.kind)
+        .bind(&org.status)
+        .execute(&self.pool)
+        .await
+        .map_err(|e| map_error("update organization", &e))?;
+        Ok(())
+    }
+
+    async fn create_branch(&self, branch: Branch) -> ApiResult<Branch> {
+        sqlx::query(
+            "INSERT INTO branches (id, organization_id, name, address, province_code, \
+             phone, is_primary, created_at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",
+        )
+        .bind(branch.id)
+        .bind(branch.organization_id)
+        .bind(&branch.name)
+        .bind(&branch.address)
+        .bind(&branch.province_code)
+        .bind(&branch.phone)
+        .bind(branch.is_primary)
+        .bind(branch.created_at)
+        .execute(&self.pool)
+        .await
+        .map_err(|e| map_error("create branch", &e))?;
+        Ok(branch)
+    }
+
+    async fn branches_of_org(&self, organization_id: Uuid) -> ApiResult<Vec<Branch>> {
+        let rows = sqlx::query(
+            "SELECT id, organization_id, name, address, province_code, phone, \
+             is_primary, created_at FROM branches \
+             WHERE organization_id = $1 ORDER BY created_at",
+        )
+        .bind(organization_id)
+        .fetch_all(&self.pool)
+        .await
+        .map_err(|e| map_error("branches of org", &e))?;
+        Ok(rows.iter().map(branch_from_row).collect())
+    }
+
+    async fn branch_in_org(
+        &self,
+        organization_id: Uuid,
+        branch_id: Uuid,
+    ) -> ApiResult<Option<Branch>> {
+        let row = sqlx::query(
+            "SELECT id, organization_id, name, address, province_code, phone, \
+             is_primary, created_at FROM branches \
+             WHERE organization_id = $1 AND id = $2",
+        )
+        .bind(organization_id)
+        .bind(branch_id)
+        .fetch_optional(&self.pool)
+        .await
+        .map_err(|e| map_error("branch in org", &e))?;
+        Ok(row.as_ref().map(branch_from_row))
+    }
+
+    async fn update_branch(&self, branch: &Branch) -> ApiResult<()> {
+        sqlx::query(
+            "UPDATE branches SET name = $3, address = $4, province_code = $5, \
+             phone = $6, is_primary = $7 \
+             WHERE organization_id = $1 AND id = $2",
+        )
+        .bind(branch.organization_id)
+        .bind(branch.id)
+        .bind(&branch.name)
+        .bind(&branch.address)
+        .bind(&branch.province_code)
+        .bind(&branch.phone)
+        .bind(branch.is_primary)
+        .execute(&self.pool)
+        .await
+        .map_err(|e| map_error("update branch", &e))?;
+        Ok(())
+    }
+
+    async fn create_membership(&self, membership: Membership) -> ApiResult<Membership> {
+        sqlx::query(
+            "INSERT INTO organization_members (id, organization_id, user_id, role, \
+             branch_id, status, created_at) VALUES ($1, $2, $3, $4, $5, $6, $7)",
+        )
+        .bind(membership.id)
+        .bind(membership.organization_id)
+        .bind(membership.user_id)
+        .bind(&membership.role)
+        .bind(membership.branch_id)
+        .bind(&membership.status)
+        .bind(membership.created_at)
+        .execute(&self.pool)
+        .await
+        .map_err(|e| map_error("create membership", &e))?;
+        Ok(membership)
+    }
+
+    async fn memberships_of_org(&self, organization_id: Uuid) -> ApiResult<Vec<Membership>> {
+        let rows = sqlx::query(
+            "SELECT id, organization_id, user_id, role, branch_id, status, created_at \
+             FROM organization_members WHERE organization_id = $1 ORDER BY created_at",
+        )
+        .bind(organization_id)
+        .fetch_all(&self.pool)
+        .await
+        .map_err(|e| map_error("memberships of org", &e))?;
+        Ok(rows.iter().map(membership_from_row).collect())
+    }
+
+    async fn memberships_of_user(&self, user_id: Uuid) -> ApiResult<Vec<Membership>> {
+        let rows = sqlx::query(
+            "SELECT id, organization_id, user_id, role, branch_id, status, created_at \
+             FROM organization_members \
+             WHERE user_id = $1 AND status = 'active' ORDER BY created_at",
+        )
+        .bind(user_id)
+        .fetch_all(&self.pool)
+        .await
+        .map_err(|e| map_error("memberships of user", &e))?;
+        Ok(rows.iter().map(membership_from_row).collect())
+    }
+
+    async fn membership_in_org(
+        &self,
+        organization_id: Uuid,
+        membership_id: Uuid,
+    ) -> ApiResult<Option<Membership>> {
+        let row = sqlx::query(
+            "SELECT id, organization_id, user_id, role, branch_id, status, created_at \
+             FROM organization_members WHERE organization_id = $1 AND id = $2",
+        )
+        .bind(organization_id)
+        .bind(membership_id)
+        .fetch_optional(&self.pool)
+        .await
+        .map_err(|e| map_error("membership in org", &e))?;
+        Ok(row.as_ref().map(membership_from_row))
+    }
+
+    async fn update_membership(&self, membership: &Membership) -> ApiResult<()> {
+        sqlx::query(
+            "UPDATE organization_members SET role = $3, branch_id = $4, status = $5 \
+             WHERE organization_id = $1 AND id = $2",
+        )
+        .bind(membership.organization_id)
+        .bind(membership.id)
+        .bind(&membership.role)
+        .bind(membership.branch_id)
+        .bind(&membership.status)
+        .execute(&self.pool)
+        .await
+        .map_err(|e| map_error("update membership", &e))?;
+        Ok(())
+    }
+
+    async fn delete_membership(&self, organization_id: Uuid, membership_id: Uuid) -> ApiResult<()> {
+        let result =
+            sqlx::query("DELETE FROM organization_members WHERE organization_id = $1 AND id = $2")
+                .bind(organization_id)
+                .bind(membership_id)
+                .execute(&self.pool)
+                .await
+                .map_err(|e| map_error("delete membership", &e))?;
+        if result.rows_affected() == 0 {
+            return Err(ApiError::not_found());
+        }
+        Ok(())
+    }
+
+    async fn service_categories(&self) -> ApiResult<Vec<ServiceCategory>> {
+        let rows = sqlx::query(
+            "SELECT code, name_vi, parent_code, sort_order \
+             FROM service_categories ORDER BY sort_order, code",
+        )
+        .fetch_all(&self.pool)
+        .await
+        .map_err(|e| map_error("service categories", &e))?;
+        Ok(rows
+            .iter()
+            .map(|row| ServiceCategory {
+                code: row.get("code"),
+                name_vi: row.get("name_vi"),
+                parent_code: row.get("parent_code"),
+                sort_order: row.get("sort_order"),
+            })
+            .collect())
+    }
+
+    async fn provinces(&self) -> ApiResult<Vec<Province>> {
+        let rows = sqlx::query("SELECT code, name_vi FROM provinces ORDER BY name_vi")
+            .fetch_all(&self.pool)
+            .await
+            .map_err(|e| map_error("provinces", &e))?;
+        Ok(rows
+            .iter()
+            .map(|row| Province {
+                code: row.get("code"),
+                name_vi: row.get("name_vi"),
+            })
+            .collect())
+    }
+
+    async fn districts_of_province(&self, province_code: &str) -> ApiResult<Vec<District>> {
+        let rows = sqlx::query(
+            "SELECT code, province_code, name_vi FROM districts \
+             WHERE province_code = $1 ORDER BY name_vi",
+        )
+        .bind(province_code)
+        .fetch_all(&self.pool)
+        .await
+        .map_err(|e| map_error("districts of province", &e))?;
+        Ok(rows
+            .iter()
+            .map(|row| District {
+                code: row.get("code"),
+                province_code: row.get("province_code"),
+                name_vi: row.get("name_vi"),
+            })
+            .collect())
+    }
+
+    async fn checklist_templates(&self) -> ApiResult<Vec<ChecklistTemplate>> {
+        let rows = sqlx::query(
+            "SELECT code, name_vi, region, items FROM checklist_templates ORDER BY code",
+        )
+        .fetch_all(&self.pool)
+        .await
+        .map_err(|e| map_error("checklist templates", &e))?;
+        Ok(rows
+            .iter()
+            .map(|row| ChecklistTemplate {
+                code: row.get("code"),
+                name_vi: row.get("name_vi"),
+                region: row.get("region"),
+                items: row.get("items"),
+            })
+            .collect())
+    }
+
+    async fn create_media(&self, asset: MediaAsset) -> ApiResult<MediaAsset> {
+        sqlx::query(
+            "INSERT INTO media_assets (id, organization_id, owner_user_id, storage_key, \
+             original_filename, content_type, size_bytes, status, visibility, variants, \
+             created_at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)",
+        )
+        .bind(asset.id)
+        .bind(asset.organization_id)
+        .bind(asset.owner_user_id)
+        .bind(&asset.storage_key)
+        .bind(&asset.original_filename)
+        .bind(&asset.content_type)
+        .bind(asset.size_bytes)
+        .bind(&asset.status)
+        .bind(&asset.visibility)
+        .bind(&asset.variants)
+        .bind(asset.created_at)
+        .execute(&self.pool)
+        .await
+        .map_err(|e| map_error("create media", &e))?;
+        Ok(asset)
+    }
+
+    async fn media_by_id(&self, id: Uuid) -> ApiResult<Option<MediaAsset>> {
+        let row = sqlx::query(
+            "SELECT id, organization_id, owner_user_id, storage_key, original_filename, \
+             content_type, size_bytes, status, visibility, variants, created_at \
+             FROM media_assets WHERE id = $1",
+        )
+        .bind(id)
+        .fetch_optional(&self.pool)
+        .await
+        .map_err(|e| map_error("media by id", &e))?;
+        Ok(row.as_ref().map(media_from_row))
+    }
+
+    async fn update_media(&self, asset: &MediaAsset) -> ApiResult<()> {
+        sqlx::query(
+            "UPDATE media_assets SET status = $2, visibility = $3, variants = $4 \
+             WHERE id = $1",
+        )
+        .bind(asset.id)
+        .bind(&asset.status)
+        .bind(&asset.visibility)
+        .bind(&asset.variants)
+        .execute(&self.pool)
+        .await
+        .map_err(|e| map_error("update media", &e))?;
+        Ok(())
+    }
+
+    async fn create_notification(&self, notification: Notification) -> ApiResult<Notification> {
+        sqlx::query(
+            "INSERT INTO notifications (id, user_id, organization_id, channel, event_type, \
+             title, body, status, created_at, sent_at) \
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)",
+        )
+        .bind(notification.id)
+        .bind(notification.user_id)
+        .bind(notification.organization_id)
+        .bind(&notification.channel)
+        .bind(&notification.event_type)
+        .bind(&notification.title)
+        .bind(&notification.body)
+        .bind(&notification.status)
+        .bind(notification.created_at)
+        .bind(notification.sent_at)
+        .execute(&self.pool)
+        .await
+        .map_err(|e| map_error("create notification", &e))?;
+        Ok(notification)
+    }
+
+    async fn notifications_of_user(
+        &self,
+        user_id: Uuid,
+        limit: i64,
+    ) -> ApiResult<Vec<Notification>> {
+        let rows = sqlx::query(
+            "SELECT id, user_id, organization_id, channel, event_type, title, body, \
+             status, created_at, sent_at FROM notifications \
+             WHERE user_id = $1 AND channel = 'in_app' \
+             ORDER BY created_at DESC LIMIT $2",
+        )
+        .bind(user_id)
+        .bind(limit.max(0))
+        .fetch_all(&self.pool)
+        .await
+        .map_err(|e| map_error("notifications of user", &e))?;
+        Ok(rows.iter().map(notification_from_row).collect())
+    }
+
+    async fn queued_email_notifications(&self, limit: i64) -> ApiResult<Vec<Notification>> {
+        let rows = sqlx::query(
+            "SELECT id, user_id, organization_id, channel, event_type, title, body, \
+             status, created_at, sent_at FROM notifications \
+             WHERE channel = 'email' AND status = 'queued' \
+             ORDER BY created_at LIMIT $1",
+        )
+        .bind(limit.max(0))
+        .fetch_all(&self.pool)
+        .await
+        .map_err(|e| map_error("queued email notifications", &e))?;
+        Ok(rows.iter().map(notification_from_row).collect())
+    }
+
+    async fn update_notification(&self, notification: &Notification) -> ApiResult<()> {
+        sqlx::query("UPDATE notifications SET status = $2, sent_at = $3 WHERE id = $1")
+            .bind(notification.id)
+            .bind(&notification.status)
+            .bind(notification.sent_at)
+            .execute(&self.pool)
+            .await
+            .map_err(|e| map_error("update notification", &e))?;
+        Ok(())
+    }
+
+    async fn create_audit_entry(&self, entry: AuditEntry) -> ApiResult<()> {
+        sqlx::query(
+            "INSERT INTO audit_logs (id, organization_id, actor_user_id, action, \
+             resource_type, resource_id, details, created_at) \
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",
+        )
+        .bind(entry.id)
+        .bind(entry.organization_id)
+        .bind(entry.actor_user_id)
+        .bind(&entry.action)
+        .bind(&entry.resource_type)
+        .bind(&entry.resource_id)
+        .bind(&entry.details)
+        .bind(entry.created_at)
+        .execute(&self.pool)
+        .await
+        .map_err(|e| map_error("create audit entry", &e))?;
+        Ok(())
+    }
+
+    async fn audit_entries_of_org(
+        &self,
+        organization_id: Uuid,
+        limit: i64,
+    ) -> ApiResult<Vec<AuditEntry>> {
+        let rows = sqlx::query(
+            "SELECT id, organization_id, actor_user_id, action, resource_type, \
+             resource_id, details, created_at FROM audit_logs \
+             WHERE organization_id = $1 ORDER BY created_at DESC LIMIT $2",
+        )
+        .bind(organization_id)
+        .bind(limit.max(0))
+        .fetch_all(&self.pool)
+        .await
+        .map_err(|e| map_error("audit entries of org", &e))?;
+        Ok(rows.iter().map(audit_from_row).collect())
+    }
+}

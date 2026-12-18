@@ -1,0 +1,529 @@
+//! Storage abstraction (feature #2). Two implementations share one trait:
+//! `MemoryStore` for development/tests without PostgreSQL (data is lost on
+//! restart and healthcheck reports `store: "memory"`), and `PgStore`
+//! (src/pg.rs) used whenever `DATABASE_URL` is set. Tenant-owned queries
+//! always filter by `organization_id`.
+
+use crate::error::{ApiError, ApiResult};
+use crate::models::{
+    AuditEntry, Branch, ChecklistTemplate, District, MediaAsset, Membership, Notification,
+    OneTimeToken, Organization, Province, RefreshToken, ServiceCategory, User,
+};
+use crate::seed_data;
+use async_trait::async_trait;
+use std::collections::HashMap;
+use std::sync::Arc;
+use tokio::sync::RwLock;
+use uuid::Uuid;
+
+#[async_trait]
+pub trait Store: Send + Sync {
+    fn kind(&self) -> &'static str;
+
+    // Users & tokens
+    async fn create_user(&self, user: User) -> ApiResult<User>;
+    async fn user_by_id(&self, id: Uuid) -> ApiResult<Option<User>>;
+    async fn user_by_email(&self, email: &str) -> ApiResult<Option<User>>;
+    async fn user_by_phone(&self, phone: &str) -> ApiResult<Option<User>>;
+    async fn update_user(&self, user: &User) -> ApiResult<()>;
+    async fn create_refresh_token(&self, token: RefreshToken) -> ApiResult<()>;
+    async fn refresh_token_by_hash(&self, hash: &str) -> ApiResult<Option<RefreshToken>>;
+    async fn update_refresh_token(&self, token: &RefreshToken) -> ApiResult<()>;
+    async fn refresh_tokens_for_user(&self, user_id: Uuid) -> ApiResult<Vec<RefreshToken>>;
+    async fn revoke_all_refresh_tokens(&self, user_id: Uuid) -> ApiResult<()>;
+    async fn create_one_time_token(&self, token: OneTimeToken) -> ApiResult<()>;
+    async fn one_time_token_by_hash(
+        &self,
+        purpose: &str,
+        hash: &str,
+    ) -> ApiResult<Option<OneTimeToken>>;
+    async fn update_one_time_token(&self, token: &OneTimeToken) -> ApiResult<()>;
+
+    // Organizations / branches / memberships (tenant-filtered)
+    async fn create_organization(&self, org: Organization) -> ApiResult<Organization>;
+    async fn organization_by_id(&self, id: Uuid) -> ApiResult<Option<Organization>>;
+    async fn update_organization(&self, org: &Organization) -> ApiResult<()>;
+    async fn create_branch(&self, branch: Branch) -> ApiResult<Branch>;
+    async fn branches_of_org(&self, organization_id: Uuid) -> ApiResult<Vec<Branch>>;
+    async fn branch_in_org(
+        &self,
+        organization_id: Uuid,
+        branch_id: Uuid,
+    ) -> ApiResult<Option<Branch>>;
+    async fn update_branch(&self, branch: &Branch) -> ApiResult<()>;
+    async fn create_membership(&self, membership: Membership) -> ApiResult<Membership>;
+    async fn memberships_of_org(&self, organization_id: Uuid) -> ApiResult<Vec<Membership>>;
+    async fn memberships_of_user(&self, user_id: Uuid) -> ApiResult<Vec<Membership>>;
+    async fn membership_in_org(
+        &self,
+        organization_id: Uuid,
+        membership_id: Uuid,
+    ) -> ApiResult<Option<Membership>>;
+    async fn update_membership(&self, membership: &Membership) -> ApiResult<()>;
+    async fn delete_membership(&self, organization_id: Uuid, membership_id: Uuid) -> ApiResult<()>;
+
+    // Taxonomy / reference data
+    async fn service_categories(&self) -> ApiResult<Vec<ServiceCategory>>;
+    async fn provinces(&self) -> ApiResult<Vec<Province>>;
+    async fn districts_of_province(&self, province_code: &str) -> ApiResult<Vec<District>>;
+    async fn checklist_templates(&self) -> ApiResult<Vec<ChecklistTemplate>>;
+
+    // Media
+    async fn create_media(&self, asset: MediaAsset) -> ApiResult<MediaAsset>;
+    async fn media_by_id(&self, id: Uuid) -> ApiResult<Option<MediaAsset>>;
+    async fn update_media(&self, asset: &MediaAsset) -> ApiResult<()>;
+
+    // Notifications & audit
+    async fn create_notification(&self, notification: Notification) -> ApiResult<Notification>;
+    async fn notifications_of_user(
+        &self,
+        user_id: Uuid,
+        limit: i64,
+    ) -> ApiResult<Vec<Notification>>;
+    async fn queued_email_notifications(&self, limit: i64) -> ApiResult<Vec<Notification>>;
+    async fn update_notification(&self, notification: &Notification) -> ApiResult<()>;
+    async fn create_audit_entry(&self, entry: AuditEntry) -> ApiResult<()>;
+    async fn audit_entries_of_org(
+        &self,
+        organization_id: Uuid,
+        limit: i64,
+    ) -> ApiResult<Vec<AuditEntry>>;
+}
+
+pub type SharedStore = Arc<dyn Store>;
+
+#[derive(Default)]
+struct MemoryData {
+    users: HashMap<Uuid, User>,
+    refresh_tokens: HashMap<Uuid, RefreshToken>,
+    one_time_tokens: HashMap<Uuid, OneTimeToken>,
+    organizations: HashMap<Uuid, Organization>,
+    branches: HashMap<Uuid, Branch>,
+    memberships: HashMap<Uuid, Membership>,
+    media: HashMap<Uuid, MediaAsset>,
+    notifications: HashMap<Uuid, Notification>,
+    audit: Vec<AuditEntry>,
+}
+
+pub struct MemoryStore {
+    data: RwLock<MemoryData>,
+}
+
+impl MemoryStore {
+    pub fn new() -> Self {
+        Self {
+            data: RwLock::new(MemoryData::default()),
+        }
+    }
+}
+
+impl Default for MemoryStore {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+#[async_trait]
+impl Store for MemoryStore {
+    fn kind(&self) -> &'static str {
+        "memory"
+    }
+
+    async fn create_user(&self, user: User) -> ApiResult<User> {
+        let mut data = self.data.write().await;
+        if let Some(email) = &user.email {
+            if data.users.values().any(|u| u.email.as_ref() == Some(email)) {
+                return Err(ApiError::conflict(
+                    "EMAIL_TAKEN",
+                    "Email này đã được đăng ký.",
+                ));
+            }
+        }
+        if let Some(phone) = &user.phone {
+            if data.users.values().any(|u| u.phone.as_ref() == Some(phone)) {
+                return Err(ApiError::conflict(
+                    "PHONE_TAKEN",
+                    "Số điện thoại này đã được đăng ký.",
+                ));
+            }
+        }
+        data.users.insert(user.id, user.clone());
+        Ok(user)
+    }
+
+    async fn user_by_id(&self, id: Uuid) -> ApiResult<Option<User>> {
+        Ok(self.data.read().await.users.get(&id).cloned())
+    }
+
+    async fn user_by_email(&self, email: &str) -> ApiResult<Option<User>> {
+        Ok(self
+            .data
+            .read()
+            .await
+            .users
+            .values()
+            .find(|u| u.email.as_deref() == Some(email))
+            .cloned())
+    }
+
+    async fn user_by_phone(&self, phone: &str) -> ApiResult<Option<User>> {
+        Ok(self
+            .data
+            .read()
+            .await
+            .users
+            .values()
+            .find(|u| u.phone.as_deref() == Some(phone))
+            .cloned())
+    }
+
+    async fn update_user(&self, user: &User) -> ApiResult<()> {
+        self.data.write().await.users.insert(user.id, user.clone());
+        Ok(())
+    }
+
+    async fn create_refresh_token(&self, token: RefreshToken) -> ApiResult<()> {
+        self.data
+            .write()
+            .await
+            .refresh_tokens
+            .insert(token.id, token);
+        Ok(())
+    }
+
+    async fn refresh_token_by_hash(&self, hash: &str) -> ApiResult<Option<RefreshToken>> {
+        Ok(self
+            .data
+            .read()
+            .await
+            .refresh_tokens
+            .values()
+            .find(|t| t.token_hash == hash)
+            .cloned())
+    }
+
+    async fn update_refresh_token(&self, token: &RefreshToken) -> ApiResult<()> {
+        self.data
+            .write()
+            .await
+            .refresh_tokens
+            .insert(token.id, token.clone());
+        Ok(())
+    }
+
+    async fn refresh_tokens_for_user(&self, user_id: Uuid) -> ApiResult<Vec<RefreshToken>> {
+        let mut tokens: Vec<_> = self
+            .data
+            .read()
+            .await
+            .refresh_tokens
+            .values()
+            .filter(|t| t.user_id == user_id)
+            .cloned()
+            .collect();
+        tokens.sort_by_key(|t| std::cmp::Reverse(t.created_at));
+        Ok(tokens)
+    }
+
+    async fn revoke_all_refresh_tokens(&self, user_id: Uuid) -> ApiResult<()> {
+        let now = chrono::Utc::now();
+        for token in self.data.write().await.refresh_tokens.values_mut() {
+            if token.user_id == user_id && token.revoked_at.is_none() {
+                token.revoked_at = Some(now);
+            }
+        }
+        Ok(())
+    }
+
+    async fn create_one_time_token(&self, token: OneTimeToken) -> ApiResult<()> {
+        self.data
+            .write()
+            .await
+            .one_time_tokens
+            .insert(token.id, token);
+        Ok(())
+    }
+
+    async fn one_time_token_by_hash(
+        &self,
+        purpose: &str,
+        hash: &str,
+    ) -> ApiResult<Option<OneTimeToken>> {
+        Ok(self
+            .data
+            .read()
+            .await
+            .one_time_tokens
+            .values()
+            .find(|t| t.purpose == purpose && t.token_hash == hash)
+            .cloned())
+    }
+
+    async fn update_one_time_token(&self, token: &OneTimeToken) -> ApiResult<()> {
+        self.data
+            .write()
+            .await
+            .one_time_tokens
+            .insert(token.id, token.clone());
+        Ok(())
+    }
+
+    async fn create_organization(&self, org: Organization) -> ApiResult<Organization> {
+        self.data
+            .write()
+            .await
+            .organizations
+            .insert(org.id, org.clone());
+        Ok(org)
+    }
+
+    async fn organization_by_id(&self, id: Uuid) -> ApiResult<Option<Organization>> {
+        Ok(self.data.read().await.organizations.get(&id).cloned())
+    }
+
+    async fn update_organization(&self, org: &Organization) -> ApiResult<()> {
+        self.data
+            .write()
+            .await
+            .organizations
+            .insert(org.id, org.clone());
+        Ok(())
+    }
+
+    async fn create_branch(&self, branch: Branch) -> ApiResult<Branch> {
+        self.data
+            .write()
+            .await
+            .branches
+            .insert(branch.id, branch.clone());
+        Ok(branch)
+    }
+
+    async fn branches_of_org(&self, organization_id: Uuid) -> ApiResult<Vec<Branch>> {
+        Ok(self
+            .data
+            .read()
+            .await
+            .branches
+            .values()
+            .filter(|b| b.organization_id == organization_id)
+            .cloned()
+            .collect())
+    }
+
+    async fn branch_in_org(
+        &self,
+        organization_id: Uuid,
+        branch_id: Uuid,
+    ) -> ApiResult<Option<Branch>> {
+        Ok(self
+            .data
+            .read()
+            .await
+            .branches
+            .get(&branch_id)
+            .filter(|b| b.organization_id == organization_id)
+            .cloned())
+    }
+
+    async fn update_branch(&self, branch: &Branch) -> ApiResult<()> {
+        self.data
+            .write()
+            .await
+            .branches
+            .insert(branch.id, branch.clone());
+        Ok(())
+    }
+
+    async fn create_membership(&self, membership: Membership) -> ApiResult<Membership> {
+        let mut data = self.data.write().await;
+        if data.memberships.values().any(|m| {
+            m.organization_id == membership.organization_id
+                && m.user_id == membership.user_id
+                && m.status == "active"
+        }) {
+            return Err(ApiError::conflict(
+                "MEMBERSHIP_EXISTS",
+                "Người này đã là thành viên của tổ chức.",
+            ));
+        }
+        data.memberships.insert(membership.id, membership.clone());
+        Ok(membership)
+    }
+
+    async fn memberships_of_org(&self, organization_id: Uuid) -> ApiResult<Vec<Membership>> {
+        Ok(self
+            .data
+            .read()
+            .await
+            .memberships
+            .values()
+            .filter(|m| m.organization_id == organization_id)
+            .cloned()
+            .collect())
+    }
+
+    async fn memberships_of_user(&self, user_id: Uuid) -> ApiResult<Vec<Membership>> {
+        Ok(self
+            .data
+            .read()
+            .await
+            .memberships
+            .values()
+            .filter(|m| m.user_id == user_id && m.status == "active")
+            .cloned()
+            .collect())
+    }
+
+    async fn membership_in_org(
+        &self,
+        organization_id: Uuid,
+        membership_id: Uuid,
+    ) -> ApiResult<Option<Membership>> {
+        Ok(self
+            .data
+            .read()
+            .await
+            .memberships
+            .get(&membership_id)
+            .filter(|m| m.organization_id == organization_id)
+            .cloned())
+    }
+
+    async fn update_membership(&self, membership: &Membership) -> ApiResult<()> {
+        self.data
+            .write()
+            .await
+            .memberships
+            .insert(membership.id, membership.clone());
+        Ok(())
+    }
+
+    async fn delete_membership(&self, organization_id: Uuid, membership_id: Uuid) -> ApiResult<()> {
+        let mut data = self.data.write().await;
+        match data.memberships.get(&membership_id) {
+            Some(m) if m.organization_id == organization_id => {
+                data.memberships.remove(&membership_id);
+                Ok(())
+            }
+            _ => Err(ApiError::not_found()),
+        }
+    }
+
+    async fn service_categories(&self) -> ApiResult<Vec<ServiceCategory>> {
+        Ok(seed_data::service_categories())
+    }
+
+    async fn provinces(&self) -> ApiResult<Vec<Province>> {
+        Ok(seed_data::provinces())
+    }
+
+    async fn districts_of_province(&self, province_code: &str) -> ApiResult<Vec<District>> {
+        Ok(seed_data::districts()
+            .into_iter()
+            .filter(|d| d.province_code == province_code)
+            .collect())
+    }
+
+    async fn checklist_templates(&self) -> ApiResult<Vec<ChecklistTemplate>> {
+        Ok(seed_data::checklist_templates())
+    }
+
+    async fn create_media(&self, asset: MediaAsset) -> ApiResult<MediaAsset> {
+        self.data
+            .write()
+            .await
+            .media
+            .insert(asset.id, asset.clone());
+        Ok(asset)
+    }
+
+    async fn media_by_id(&self, id: Uuid) -> ApiResult<Option<MediaAsset>> {
+        Ok(self.data.read().await.media.get(&id).cloned())
+    }
+
+    async fn update_media(&self, asset: &MediaAsset) -> ApiResult<()> {
+        self.data
+            .write()
+            .await
+            .media
+            .insert(asset.id, asset.clone());
+        Ok(())
+    }
+
+    async fn create_notification(&self, notification: Notification) -> ApiResult<Notification> {
+        self.data
+            .write()
+            .await
+            .notifications
+            .insert(notification.id, notification.clone());
+        Ok(notification)
+    }
+
+    async fn notifications_of_user(
+        &self,
+        user_id: Uuid,
+        limit: i64,
+    ) -> ApiResult<Vec<Notification>> {
+        let mut items: Vec<_> = self
+            .data
+            .read()
+            .await
+            .notifications
+            .values()
+            .filter(|n| n.user_id == user_id && n.channel == "in_app")
+            .cloned()
+            .collect();
+        items.sort_by_key(|n| std::cmp::Reverse(n.created_at));
+        items.truncate(usize::try_from(limit.max(0)).unwrap_or(0));
+        Ok(items)
+    }
+
+    async fn queued_email_notifications(&self, limit: i64) -> ApiResult<Vec<Notification>> {
+        let mut items: Vec<_> = self
+            .data
+            .read()
+            .await
+            .notifications
+            .values()
+            .filter(|n| n.channel == "email" && n.status == "queued")
+            .cloned()
+            .collect();
+        items.sort_by_key(|n| n.created_at);
+        items.truncate(usize::try_from(limit.max(0)).unwrap_or(0));
+        Ok(items)
+    }
+
+    async fn update_notification(&self, notification: &Notification) -> ApiResult<()> {
+        self.data
+            .write()
+            .await
+            .notifications
+            .insert(notification.id, notification.clone());
+        Ok(())
+    }
+
+    async fn create_audit_entry(&self, entry: AuditEntry) -> ApiResult<()> {
+        self.data.write().await.audit.push(entry);
+        Ok(())
+    }
+
+    async fn audit_entries_of_org(
+        &self,
+        organization_id: Uuid,
+        limit: i64,
+    ) -> ApiResult<Vec<AuditEntry>> {
+        let mut items: Vec<_> = self
+            .data
+            .read()
+            .await
+            .audit
+            .iter()
+            .filter(|e| e.organization_id == Some(organization_id))
+            .cloned()
+            .collect();
+        items.sort_by_key(|e| std::cmp::Reverse(e.created_at));
+        items.truncate(usize::try_from(limit.max(0)).unwrap_or(0));
+        Ok(items)
+    }
+}
