@@ -114,7 +114,7 @@ async function submitGuestbook() {
   }
 }
 
-// Photo by URL
+// Photo upload (file -> data URL, capped) or by URL
 const photoForm = reactive({ name: '', imageUrl: '', caption: '' });
 const photoState = ref<'idle' | 'sending' | 'sent' | 'error'>('idle');
 const photoError = ref<string | null>(null);
@@ -123,10 +123,24 @@ watch(invitation, (current) => {
   if (current && !photoForm.name) photoForm.name = current.household.name;
 });
 
+function onPhotoFile(event: Event) {
+  const file = (event.target as HTMLInputElement).files?.[0];
+  if (!file) return;
+  if (file.size > 2_000_000) {
+    photoError.value = 'Ảnh tối đa 2 MB, hãy chọn ảnh nhỏ hơn hoặc dán link ảnh.';
+    return;
+  }
+  const reader = new FileReader();
+  reader.onload = () => {
+    photoForm.imageUrl = String(reader.result ?? '');
+  };
+  reader.readAsDataURL(file);
+}
+
 async function submitPhoto() {
   photoError.value = null;
   if (!photoForm.imageUrl.trim()) {
-    photoError.value = 'Hãy dán link ảnh bạn muốn gửi tặng cặp đôi.';
+    photoError.value = 'Hãy chọn ảnh từ máy hoặc dán link ảnh bạn muốn gửi tặng cặp đôi.';
     return;
   }
   photoState.value = 'sending';
@@ -393,7 +407,9 @@ const mapLink = (event: { mapUrl?: string | null; address?: string | null; venue
             <input id="photo-name" v-model="photoForm.name" class="wh-input" type="text" />
           </div>
           <div>
-            <label class="wh-label" for="photo-url">Link ảnh *</label>
+            <label class="wh-label" for="photo-file">Chọn ảnh từ máy (tối đa 2 MB)</label>
+            <input id="photo-file" class="wh-input" type="file" accept="image/*" @change="onPhotoFile" />
+            <label class="wh-label mt-3" for="photo-url">Hoặc dán link ảnh</label>
             <input id="photo-url" v-model="photoForm.imageUrl" class="wh-input" type="url" placeholder="https://…" />
             <img
               v-if="photoForm.imageUrl.trim()"

@@ -11,6 +11,49 @@ bản bắt đầu từ **1.0.0** (khởi tạo tài liệu); từ GĐ0 các m�
 
 ### Added
 
+- GĐ1 cặp đôi lập kế hoạch + thiệp/RSVP (tính năng 15–34), chưa triển
+  khai production:
+  - Hồ sơ cưới nhiều lễ dạm ngõ/ăn hỏi/gia tiên/rước dâu/tiệc hai
+    nhà/lại mặt với ngày giờ âm-dương và địa điểm riêng từng lễ (#15);
+    mời bạn đời/gia đình với quyền riêng theo phần, ngân sách và sổ mừng
+    ẩn mặc định, thu hồi quyền có hiệu lực ngay (#16).
+  - Checklist mẫu theo vùng miền/tôn giáo/quy mô tính ngược từ ngày lễ,
+    tự dời hạn việc chưa xong khi đổi ngày cưới/lễ, người phụ trách và
+    việc phụ thuộc (#17); ngân sách hai nhà dự toán/báo giá/đã ký/đã
+    trả/còn nợ theo bên chi trả, cảnh báo vượt ngân sách (#18).
+  - Khách mời theo hộ/phía/quan hệ/ưu tiên/lễ được mời, đi kèm/trẻ
+    em/ăn chay/dị ứng (#19); nhập Excel (.xlsx sheet đầu)/CSV/TSV/dán
+    danh sách với ánh xạ cột, xem trước và phát hiện trùng tên/SĐT
+    trước khi lưu (#20).
+  - Website cưới/thiệp online 3 mẫu giao diện, album, lịch trình, bản
+    đồ, đếm ngược, câu chuyện tình yêu, phù dâu/phù rể, dress code,
+    FAQ, save-the-date, QR mừng cưới về thẳng tài khoản cặp đôi, slug
+    riêng và cấu hình riêng tư (#21); link thiệp riêng từng hộ (token
+    băm, thu hồi/tạo lại được) và RSVP theo từng lễ (#22).
+  - Sơ đồ bàn kéo thả, sức chứa/cảnh báo vượt bàn, kịch bản số bàn dự
+    kiến/bảo đảm/dự phòng tính từ RSVP (#23); sổ tiền mừng/quà/vàng
+    riêng tư theo phía nhà (#24); kịch bản ngày cưới run-of-show theo
+    phút với cue/người phụ trách/dự phòng và dời giờ dây chuyền (#25).
+  - Checklist giấy tờ đăng ký kết hôn (tham khảo) và kho tài liệu cưới
+    phân quyền (#26); moodboard ý tưởng/tone màu/ghi chú quyết định
+    (#27); nhắc việc tự động theo hạn thật của checklist/thanh
+    toán/giấy tờ qua notification outbox, worker nền 6 giờ/lần và chống
+    gửi trùng (#28).
+  - Check-in khách bằng mã/link thiệp hoặc thủ công, danh sách đón
+    khách, hàng đợi offline đồng bộ không tính trùng (#29); album ảnh
+    khách tải lên không cần tài khoản + sổ lưu bút, cặp đôi duyệt
+    trước khi hiện (#30); đếm ngược, lịch âm/dương và can chi tham khảo
+    (#31); xuất kế hoạch/khách/sơ đồ bàn/ngân sách CSV/XLSX/PDF có ghi
+    thời điểm và người xuất trong audit (#32, PDF dùng font dựng sẵn
+    nên bỏ dấu tiếng Việt, XLSX/CSV giữ nguyên dấu).
+  - Theo dõi nhà cung cấp đã chọn theo hạng mục và trạng thái, gắn hạng
+    mục ngân sách (#33, nối booking thật khi GĐ3 có đặt lịch); trang
+    tổng quan tiến độ cưới một màn hình (#34).
+  - Migration `0003_planning.sql`: bảng riêng từng aggregate GĐ1, cách
+    ly theo `wedding_project_id`; kiểm thử backend 35 test (18 unit,
+    9 API GĐ0, 8 tích hợp GĐ1 gồm RSVP, dời checklist, tổng ngân sách,
+    kịch bản bàn, từ chối xuyên dự án) và frontend typecheck/build.
+
 - GĐ0 nền tảng (tính năng 1–14) bắt đầu có mã nguồn, chưa phát hành và chưa
   triển khai production:
   - Backend Rust Axum modular monolith (#1), cấu hình môi trường fail-fast

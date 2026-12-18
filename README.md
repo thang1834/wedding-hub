@@ -7,14 +7,21 @@ lập kế hoạch nhiều lễ → tìm nhà cung cấp còn lịch thật → 
 nguyên, tồn kho → ngày cưới điều phối, check-in → quyết toán, đánh giá sau
 sự kiện → dữ liệu giá và nhu cầu cho lần bán tiếp theo.
 
-> **Trạng thái hiện tại (18/12/2026): GĐ0 nền tảng đã triển khai mã nguồn.**
-> Backend Rust Axum (`backend/`) gồm migration PostgreSQL, xác thực/JWT,
-> RBAC, tổ chức nhà cung cấp, taxonomy/địa bàn, media, thông báo và audit
-> log; khung web Nuxt 4 (`apps/web/`) cho trang công khai và dashboard.
-> Đây là nền tảng của tính năng 1–14, **chưa triển khai production** và
-> chưa có tính năng nghiệp vụ GĐ1 trở đi — mô tả các giai đoạn sau vẫn là
-> thiết kế đích. Phiên bản bắt đầu từ **1.0.0**; giai đoạn tiếp theo là
-> **GĐ1** (cặp đôi lập kế hoạch + thiệp/RSVP, tính năng 15–34). Quyết định
+> **Trạng thái hiện tại (18/12/2026): GĐ0 nền tảng + GĐ1 cặp đôi lập kế
+> hoạch/thiệp/RSVP (tính năng 1–34) đã triển khai mã nguồn.** Backend Rust
+> Axum (`backend/`, migration PostgreSQL 0001–0003) và web Nuxt 4
+> (`apps/web/`): hồ sơ cưới nhiều lễ, mời gia đình với quyền theo phần
+> (ngân sách/sổ mừng ẩn mặc định), checklist theo vùng miền/tôn giáo/quy
+> mô tự dời hạn khi đổi ngày, ngân sách hai nhà, khách mời theo hộ + nhập
+> Excel/CSV, website cưới/thiệp online + link thiệp riêng từng hộ và RSVP
+> từng lễ, sơ đồ bàn kéo thả + kịch bản số bàn, sổ tiền mừng riêng tư,
+> kịch bản ngày cưới, giấy tờ/tài liệu, moodboard, nhắc việc tự động,
+> check-in QR/offline, album ảnh khách, lịch âm/đếm ngược, xuất
+> CSV/XLSX/PDF và theo dõi nhà cung cấp đã chọn. **Chưa triển khai
+> production**, chưa có marketplace/đặt lịch/thanh toán (GĐ2 trở đi vẫn
+> là thiết kế đích); thông báo email vẫn ở outbox, chưa nối SMTP thật
+> (#10 còn mở). Phiên bản bắt đầu từ **1.0.0**; giai đoạn tiếp theo là
+> **GĐ2** (marketplace/RFQ/coupon/đánh giá, tính năng 35–52). Quyết định
 > mở về địa bàn mở đầu, mô hình kiếm tiền và giá vẫn chưa chốt.
 
 ## Năm phía của nền tảng

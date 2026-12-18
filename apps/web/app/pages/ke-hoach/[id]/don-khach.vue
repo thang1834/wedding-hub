@@ -117,6 +117,35 @@ async function onCheckIn(household: GuestHousehold) {
   }
 }
 
+const scanToken = ref('');
+const scanning = ref(false);
+async function onCheckInByToken() {
+  if (!scanToken.value.trim() || !selectedEventId.value) return;
+  scanning.value = true;
+  try {
+    const result = await api.post<GuestCheckIn>(`${basePath}/check-ins/by-token`, {
+      token: scanToken.value.trim(),
+      eventId: selectedEventId.value,
+      arrivedCount: 1,
+    });
+    toast.add({
+      title: result.duplicate
+        ? `${result.householdName ?? 'Khách'} đã được đón trước đó`
+        : `Đã đón ${result.householdName ?? 'khách'}`,
+      color: 'success',
+    });
+    scanToken.value = '';
+    await refresh();
+  } catch (err) {
+    toast.add({
+      title: errorMessage(err, 'Mã thiệp không hợp lệ hoặc đã bị thu hồi.'),
+      color: 'error',
+    });
+  } finally {
+    scanning.value = false;
+  }
+}
+
 const syncing = ref(false);
 async function onSyncQueue() {
   if (!queued.value.length) return;
@@ -173,6 +202,20 @@ async function onSyncQueue() {
               Đã đến: <strong>{{ arrivedIds.size }}/{{ invitedHouseholds.length }} hộ</strong>
               ({{ arrivedPeople }} người)
             </p>
+            <div class="min-w-64 flex-1">
+              <label class="wh-label" for="checkin-token">Quét QR trên thiệp / dán link thiệp</label>
+              <div class="flex gap-2">
+                <input
+                  id="checkin-token"
+                  v-model="scanToken"
+                  class="wh-input"
+                  type="text"
+                  placeholder="Dán link thiệp hoặc mã từ QR"
+                  @keyup.enter="onCheckInByToken"
+                />
+                <UButton :loading="scanning" @click="onCheckInByToken">Check-in</UButton>
+              </div>
+            </div>
             <UButton
               v-if="queued.length"
               color="warning"

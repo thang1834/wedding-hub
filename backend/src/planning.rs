@@ -252,6 +252,10 @@ pub fn router() -> Router<AppState> {
             post(sync_checkins),
         )
         .route(
+            "/api/v1/wedding-projects/{project_id}/check-ins/by-token",
+            post(checkin_by_token),
+        )
+        .route(
             "/api/v1/wedding-projects/{project_id}/exports/{kind}",
             get(export_project),
         )
@@ -2422,7 +2426,8 @@ async fn public_photo(
 ) -> ApiResult<Response> {
     require_fields(&body, &["imageUrl"])?;
     let image_url = s(&body, "imageUrl").unwrap_or_default().trim();
-    if !image_url.starts_with("https://") && !image_url.starts_with("http://") {
+    let is_data_image = image_url.starts_with("data:image/") && image_url.len() <= 3_000_000;
+    if !image_url.starts_with("https://") && !image_url.starts_with("http://") && !is_data_image {
         return Err(ApiError::validation(
             "imageUrl",
             "INVALID_URL",
@@ -3497,6 +3502,37 @@ async fn create_checkin(
     let access = load_access(&state, project_id, principal.user_id).await?;
     access.require("guests", true)?;
     let view = record_checkin(&state, project_id, &body, principal.user_id).await?;
+    Ok(created(&request_id.0, view))
+}
+
+/// Check in by scanning the QR/link on the guest's invitation: the token
+/// resolves the household, staff only pick the ceremony (feature #29).
+async fn checkin_by_token(
+    State(state): State<AppState>,
+    AuthUser(principal): AuthUser,
+    Path(project_id): Path<Uuid>,
+    Extension(request_id): Extension<RequestId>,
+    Json(body): Json<Value>,
+) -> ApiResult<Response> {
+    let access = load_access(&state, project_id, principal.user_id).await?;
+    access.require("guests", true)?;
+    let raw_token = s(&body, "token").unwrap_or_default().trim();
+    // Accept a full invitation URL as scanned from a QR code.
+    let token = raw_token
+        .rsplit("/thiep/")
+        .next()
+        .unwrap_or(raw_token)
+        .trim_matches('/');
+    let (link, _project, household) = resolve_invitation(&state, token).await?;
+    if link.project_id != project_id {
+        return Err(ApiError::forbidden());
+    }
+    let mut payload = body.clone();
+    if let Some(object) = payload.as_object_mut() {
+        object.insert("householdId".to_owned(), json!(household.id));
+        object.insert("method".to_owned(), json!("qr"));
+    }
+    let view = record_checkin(&state, project_id, &payload, principal.user_id).await?;
     Ok(created(&request_id.0, view))
 }
 
