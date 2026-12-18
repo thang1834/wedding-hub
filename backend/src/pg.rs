@@ -66,6 +66,13 @@ pub async fn connect_and_migrate(config: &AppConfig) -> Result<SharedStore, Stri
                 include_str!("../migrations/0004_marketplace.sql").into_sql_str(),
                 false,
             ),
+            sqlx::migrate::Migration::new(
+                5,
+                "booking".into(),
+                sqlx::migrate::MigrationType::Simple,
+                include_str!("../migrations/0005_booking.sql").into_sql_str(),
+                false,
+            ),
         ]),
         ..sqlx::migrate::Migrator::DEFAULT
     };
@@ -270,6 +277,25 @@ fn marketplace_table(kind: &str) -> ApiResult<&'static str> {
         "content_reports" => "content_reports",
         "analytics_events" => "analytics_events",
         "booking_completions" => "booking_completions",
+        "bookable_resources" => "bookable_resources",
+        "blackout_periods" => "blackout_periods",
+        "booking_policies" => "booking_policies",
+        "holds" => "holds",
+        "bookings" => "bookings",
+        "booking_change_requests" => "booking_change_requests",
+        "contracts" => "contracts",
+        "receivables" => "receivables",
+        "bank_transactions" => "bank_transactions",
+        "reconciliation_cases" => "reconciliation_cases",
+        "refunds" => "refunds",
+        "invoices" => "invoices",
+        "commissions" => "commissions",
+        "payouts" => "payouts",
+        "waitlist_entries" => "waitlist_entries",
+        "disputes" => "disputes",
+        "ledger_entries" => "ledger_entries",
+        "settlement_documents" => "settlement_documents",
+        "resource_reservations" => "resource_reservations",
         _ => return Err(ApiError::internal("marketplace kind", &"unknown kind")),
     })
 }
@@ -1082,6 +1108,118 @@ impl Store for PgStore {
             updated_at: now,
         };
         self.put_marketplace_entity(entity).await?;
+        Ok(())
+    }
+    async fn create_reservation_if_free(
+        &self,
+        entity: MarketplaceEntity,
+        resource_id: Uuid,
+        buffered_start: chrono::DateTime<chrono::Utc>,
+        buffered_end: chrono::DateTime<chrono::Utc>,
+    ) -> ApiResult<bool> {
+        // Atomic anti-double-booking (feature #55): one transaction takes
+        // a per-resource advisory lock, re-checks overlap against active
+        // reservation payloads, then inserts the JSONB row plus a typed
+        // exclusion-range row. The GiST exclusion constraint is the
+        // backstop: even if two transactions raced past the check, the
+        // second range insert violates it and maps to Ok(false).
+        let mut tx = self
+            .pool
+            .begin()
+            .await
+            .map_err(|e| map_error("begin reservation tx", &e))?;
+        sqlx::query("SELECT pg_advisory_xact_lock(hashtext($1))")
+            .bind(resource_id.to_string())
+            .execute(&mut *tx)
+            .await
+            .map_err(|e| map_error("reservation advisory lock", &e))?;
+        let conflict: Option<i32> = sqlx::query_scalar(
+            "SELECT 1 FROM resource_reservations \
+             WHERE payload ->> 'resourceId' = $1 \
+               AND payload ->> 'status' = 'active' \
+               AND (payload ->> 'startsAt')::timestamptz < $3 \
+               AND (payload ->> 'endsAt')::timestamptz > $2 \
+             LIMIT 1",
+        )
+        .bind(resource_id.to_string())
+        .bind(buffered_start)
+        .bind(buffered_end)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(|e| map_error("reservation overlap check", &e))?;
+        if conflict.is_some() {
+            tx.rollback()
+                .await
+                .map_err(|e| map_error("reservation rollback", &e))?;
+            return Ok(false);
+        }
+        sqlx::query(
+            "INSERT INTO resource_reservations (id, scope_id, payload, created_at, updated_at) \
+             VALUES ($1, $2, $3, $4, $5)",
+        )
+        .bind(entity.id)
+        .bind(entity.scope_id)
+        .bind(&entity.payload)
+        .bind(entity.created_at)
+        .bind(entity.updated_at)
+        .execute(&mut *tx)
+        .await
+        .map_err(|e| map_error("insert reservation", &e))?;
+        let range_result = sqlx::query(
+            "INSERT INTO resource_reservation_ranges (resource_id, during, reservation_id) \
+             VALUES ($1, tstzrange($2, $3, '[)'), $4)",
+        )
+        .bind(resource_id)
+        .bind(buffered_start)
+        .bind(buffered_end)
+        .bind(entity.id)
+        .execute(&mut *tx)
+        .await;
+        if let Err(error) = range_result {
+            let exclusion = matches!(
+                &error,
+                sqlx::Error::Database(db) if db.code().as_deref() == Some("23P01")
+            );
+            let _ = tx.rollback().await;
+            if exclusion {
+                return Ok(false);
+            }
+            return Err(map_error("insert reservation range", &error));
+        }
+        tx.commit()
+            .await
+            .map_err(|e| map_error("commit reservation tx", &e))?;
+        Ok(true)
+    }
+
+    async fn release_reservation(&self, reservation_id: Uuid) -> ApiResult<()> {
+        // Delete the exclusion range and mark the payload released in one
+        // transaction so the slot frees exactly when the row says so.
+        let mut tx = self
+            .pool
+            .begin()
+            .await
+            .map_err(|e| map_error("begin release tx", &e))?;
+        sqlx::query("DELETE FROM resource_reservation_ranges WHERE reservation_id = $1")
+            .bind(reservation_id)
+            .execute(&mut *tx)
+            .await
+            .map_err(|e| map_error("delete reservation range", &e))?;
+        sqlx::query(
+            "UPDATE resource_reservations \
+             SET payload = jsonb_set( \
+                     jsonb_set(payload, '{status}', '\"released\"'::jsonb), \
+                     '{releasedAt}', to_jsonb(now())), \
+                 updated_at = now() \
+             WHERE id = $1",
+        )
+        .bind(reservation_id)
+        .execute(&mut *tx)
+        .await
+        .map_err(|e| map_error("release reservation", &e))?;
+        tx.commit()
+            .await
+            .map_err(|e| map_error("commit release tx", &e))?;
         Ok(())
     }
 }

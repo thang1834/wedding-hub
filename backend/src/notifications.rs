@@ -92,6 +92,118 @@ fn templates() -> &'static HashMap<&'static str, (&'static str, &'static str)> {
                 ),
             ),
             (
+                "hold_created",
+                (
+                    "Lịch đã được giữ tạm",
+                    "{{detail}}",
+                ),
+            ),
+            (
+                "hold_expiring",
+                (
+                    "Lịch giữ tạm sắp hết hạn",
+                    "{{detail}}",
+                ),
+            ),
+            (
+                "hold_expired",
+                (
+                    "Lịch giữ tạm đã hết hạn",
+                    "{{detail}}",
+                ),
+            ),
+            (
+                "booking_created",
+                (
+                    "Có booking mới",
+                    "{{detail}}",
+                ),
+            ),
+            (
+                "booking_confirmed",
+                (
+                    "Booking đã được xác nhận",
+                    "{{detail}}",
+                ),
+            ),
+            (
+                "booking_cancelled",
+                (
+                    "Booking đã bị hủy",
+                    "{{detail}}",
+                ),
+            ),
+            (
+                "deposit_due",
+                (
+                    "Nhắc hạn đặt cọc",
+                    "{{detail}}",
+                ),
+            ),
+            (
+                "payment_overdue",
+                (
+                    "Khoản thanh toán đã quá hạn",
+                    "{{detail}}",
+                ),
+            ),
+            (
+                "payment_received",
+                (
+                    "Đã nhận thanh toán",
+                    "{{detail}}",
+                ),
+            ),
+            (
+                "contract_sent",
+                (
+                    "Hợp đồng đã được gửi để ký",
+                    "{{detail}}",
+                ),
+            ),
+            (
+                "contract_signed",
+                (
+                    "Hợp đồng đã được ký",
+                    "{{detail}}",
+                ),
+            ),
+            (
+                "contract_otp",
+                (
+                    "Mã OTP ký hợp đồng",
+                    "Mã OTP ký hợp đồng của bạn là {{token}}. Mã có hiệu lực trong 10 phút. Không chia sẻ mã này cho bất kỳ ai.",
+                ),
+            ),
+            (
+                "waitlist_slot_free",
+                (
+                    "Đã có lịch trống bạn đang chờ",
+                    "{{detail}}",
+                ),
+            ),
+            (
+                "refund_approved",
+                (
+                    "Yêu cầu hoàn tiền đã được duyệt",
+                    "{{detail}}",
+                ),
+            ),
+            (
+                "refund_paid",
+                (
+                    "Tiền hoàn đã được chuyển",
+                    "{{detail}}",
+                ),
+            ),
+            (
+                "dispute_opened",
+                (
+                    "Có tranh chấp booking mới",
+                    "{{detail}}",
+                ),
+            ),
+            (
                 "member_invited",
                 (
                     "Bạn được mời vào {{organizationName}}",

@@ -121,6 +121,25 @@ pub trait Store: Send + Sync {
     /// Record that a booking completed so the couple may review the vendor
     /// (feature #42). GĐ3 booking completion is the production caller.
     async fn record_booking_completion(&self, completion: BookingCompletion) -> ApiResult<()>;
+
+    // GĐ3 atomic anti-double-booking (feature #55). The entity is a
+    // `resource_reservations` row whose payload carries resourceId /
+    // startsAt / endsAt (buffered interval) / status. Returns Ok(false)
+    // when an active reservation for the same resource overlaps the
+    // buffered interval; the check and the insert are one atomic step
+    // (single write lock in memory, advisory lock + exclusion constraint
+    // in PostgreSQL), so concurrent holds cannot both win.
+    async fn create_reservation_if_free(
+        &self,
+        entity: MarketplaceEntity,
+        resource_id: Uuid,
+        buffered_start: chrono::DateTime<chrono::Utc>,
+        buffered_end: chrono::DateTime<chrono::Utc>,
+    ) -> ApiResult<bool>;
+    /// Release a reservation: payload status becomes `released` and, in
+    /// PostgreSQL, its exclusion-range row is deleted in the same
+    /// transaction. Releasing an unknown/already-released id is a no-op.
+    async fn release_reservation(&self, reservation_id: Uuid) -> ApiResult<()>;
 }
 
 pub type SharedStore = Arc<dyn Store>;
@@ -688,6 +707,67 @@ impl Store for MemoryStore {
             updated_at: now,
         };
         self.put_marketplace_entity(entity).await?;
+        Ok(())
+    }
+    async fn create_reservation_if_free(
+        &self,
+        entity: MarketplaceEntity,
+        resource_id: Uuid,
+        buffered_start: chrono::DateTime<chrono::Utc>,
+        buffered_end: chrono::DateTime<chrono::Utc>,
+    ) -> ApiResult<bool> {
+        // One write lock covers overlap check + insert: concurrent hold
+        // creates for the same resource serialize here and exactly one
+        // of an overlapping pair succeeds (feature #55).
+        let mut data = self.data.write().await;
+        let overlaps = data.marketplace.values().any(|existing| {
+            if existing.kind != "resource_reservations"
+                || existing.payload.get("status").and_then(|v| v.as_str()) != Some("active")
+                || existing
+                    .payload
+                    .get("resourceId")
+                    .and_then(|v| v.as_str())
+                    .and_then(|raw| Uuid::parse_str(raw).ok())
+                    != Some(resource_id)
+            {
+                return false;
+            }
+            let parse = |key: &str| {
+                existing
+                    .payload
+                    .get(key)
+                    .and_then(|v| v.as_str())
+                    .and_then(|raw| chrono::DateTime::parse_from_rfc3339(raw).ok())
+                    .map(|value| value.with_timezone(&chrono::Utc))
+            };
+            match (parse("startsAt"), parse("endsAt")) {
+                (Some(start), Some(end)) => buffered_start < end && start < buffered_end,
+                _ => false,
+            }
+        });
+        if overlaps {
+            return Ok(false);
+        }
+        data.marketplace
+            .insert((entity.kind.clone(), entity.id), entity);
+        Ok(true)
+    }
+
+    async fn release_reservation(&self, reservation_id: Uuid) -> ApiResult<()> {
+        let mut data = self.data.write().await;
+        if let Some(entity) = data
+            .marketplace
+            .get_mut(&("resource_reservations".to_owned(), reservation_id))
+        {
+            if let Some(object) = entity.payload.as_object_mut() {
+                object.insert("status".to_owned(), serde_json::json!("released"));
+                object.insert(
+                    "releasedAt".to_owned(),
+                    serde_json::json!(chrono::Utc::now()),
+                );
+            }
+            entity.updated_at = chrono::Utc::now();
+        }
         Ok(())
     }
 }
