@@ -9,9 +9,10 @@ sự kiện → dữ liệu giá và nhu cầu cho lần bán tiếp theo.
 
 > **Trạng thái hiện tại (18/12/2026): GĐ0 nền tảng + GĐ1 cặp đôi lập kế
 > hoạch/thiệp/RSVP + GĐ2 marketplace + GĐ3 đặt lịch/hợp đồng/thanh toán
-> + GĐ4 vận hành nhà cung cấp
-> (tính năng 1–72) đã triển khai mã nguồn.** Backend Rust
-> Axum (`backend/`, migration PostgreSQL 0001–0006) và web Nuxt 4
+> + GĐ4 vận hành nhà cung cấp + GĐ5 tăng trưởng/đối tác/AI cục bộ/
+> PWA/API (tính năng 1–112, trừ các phần phụ thuộc đối tác/hạ tầng
+> ngoài ghi rõ bên dưới) đã triển khai mã nguồn.** Backend Rust
+> Axum (`backend/`, migration PostgreSQL 0001–0007) và web Nuxt 4
 > (`apps/web/`): hồ sơ cưới nhiều lễ, mời gia đình với quyền theo phần
 > (ngân sách/sổ mừng ẩn mặc định), checklist theo vùng miền/tôn giáo/quy
 > mô tự dời hạn khi đổi ngày, ngân sách hai nhà, khách mời theo hộ + nhập
@@ -37,8 +38,12 @@ sự kiện → dữ liệu giá và nhu cầu cho lần bán tiếp theo.
 > từ/thanh lý, hoa hồng + clawback + sao kê/payout, phát sinh tại sự
 > kiện và tranh chấp; hoàn thành booking mở đánh giá (#42) và đồng bộ
 > theo dõi nhà cung cấp (#33). Cặp đôi chuyển khoản thẳng cho nhà cung
-> cấp, nền tảng không giữ tiền. **Chưa triển khai production**; thông
-> báo email vẫn ở outbox, chưa nối SMTP thật (#10 còn mở). Phiên bản bắt
+> cấp, nền tảng không giữ tiền. **Chưa triển khai production**.
+> Thông báo email đã nối SMTP thật qua biến môi trường
+> (`SMTP_HOST/PORT/USERNAME/PASSWORD/FROM/TLS`, lettre) với outbox
+> thử lại/backoff (#10); chưa có thông tin xác thực SMTP thật nên
+> chưa kiểm chứng gửi qua máy chủ thật, thiếu cấu hình thì dùng log
+> transport cho phát triển. Phiên bản bắt
 > đầu từ **1.0.0**; GĐ4 vận hành nhà cung cấp (tính năng 73–94) đã có:
 > CRM pipeline tích hợp lead RFQ, lịch vận hành chung, nhân sự/freelancer
 > đồng bộ tài nguyên đặt lịch, phân công ekip, ca làm/nghỉ phép/chấm
@@ -52,8 +57,33 @@ sự kiện → dữ liệu giá và nhu cầu cho lần bán tiếp theo.
 > theo khuôn mặt, xe cưới tính phát sinh km/giờ, tráp/lễ vật + đội bê
 > tráp, việc nội bộ/bàn giao, báo cáo từ dữ liệu thật, mẫu có phiên
 > bản, chuyển tài nguyên giữa chi nhánh và nhập dữ liệu xem trước
-> lỗi/trùng. Giai đoạn tiếp theo là **GĐ5** (tăng trưởng/đối tác/AI/
-> mobile/API, tính năng 95–112). Tỷ lệ cọc, thời hạn hold, bậc hoàn tiền và hoa
+> lỗi/trùng. **GĐ5** (95–112) đã có: gói thuê bao SaaS với giới hạn
+> áp dụng thật (chi nhánh/nhân sự), dùng thử/nâng-hạ gói/gia hạn ân
+> hạn/tạm khóa và hóa đơn thuê bao; quảng cáo nổi bật gắn nhãn tách
+> khỏi xếp hạng, lịch chạy/ngân sách trần/đếm hiển thị-bấm; đối tác
+> giới thiệu/affiliate attribution 90 ngày chống tự giới thiệu, hoa
+> hồng ghi nhận theo booking và clawback, sao kê; chiến dịch coupon
+> toàn nền tảng đồng tài trợ chia chi phí; trợ lý cục bộ theo luật
+> trả lời từ dữ liệu hồ sơ thật (không gọi AI ngoài, không bịa giá)
+> và gợi ý nhập khách/đọc báo giá/xếp bàn/ngân sách chờ duyệt mới
+> lưu; PWA cài được (manifest/service worker/offline) + đăng ký
+> push; API công khai khóa theo tổ chức băm lưu, phạm vi, giới hạn
+> tần suất, webhook ký HMAC-SHA256 thử lại/backoff + nhật ký gửi,
+> OpenAPI; adapter tích hợp Zalo OA/lịch/kế toán (xuất iCal/CSV
+> thật, đồng bộ Zalo chưa kiểm chứng khi chưa có xác thực); phân
+> tích thị trường ẩn danh nhóm nhỏ bị ẩn; chăm sóc sau cưới (nháp
+> cảm ơn/kỷ niệm/giới thiệu), concierge người thật hàng đợi/SLA/
+> kiểm tra báo giá; đa ngôn ngữ Việt/Anh cho thiệp/website cưới;
+> cấu hình storefront tên miền riêng + token xác minh DNS (DNS/TLS
+> thật chưa cấp phát); điểm thưởng/hạng/hết hạn/đổi voucher; danh
+> mục đối tác trăng mật/lưu trú/quà và bảo hiểm chỉ giới thiệu đối
+> tác được cấp phép; quản trị nâng cao tín hiệu gian lận từ dữ liệu
+> thật, báo cáo điều hành, cờ tính năng, tra audit; xuất dữ liệu cá
+> nhân và quy trình yêu cầu xóa/ẩn danh hóa tài khoản. Các phần còn
+> phụ thuộc bên ngoài chưa đóng hẳn: ứng dụng native lên store
+> (#101 mới PWA), đồng bộ Zalo OA/lịch/kế toán thật (#103), DNS/TLS
+> tên miền riêng (#108), đối tác bảo hiểm được cấp phép thật
+> (#110). Tỷ lệ cọc, thời hạn hold, bậc hoàn tiền và hoa
 > hồng trong code là **mặc định giả định chờ chủ dự án chốt**, cấu hình
 > được theo nhà cung cấp; địa bàn mở đầu, mô hình kiếm tiền và giá vẫn
 > chưa chốt; dữ liệu demo gắn nhãn demo, không phải số liệu thật.

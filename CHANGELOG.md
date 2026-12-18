@@ -11,6 +11,81 @@ bản bắt đầu từ **1.0.0** (khởi tạo tài liệu); từ GĐ0 các m�
 
 ### Added
 
+- GĐ5 tăng trưởng nền tảng (tính năng 95–112) + SMTP thật cho #10,
+  chưa triển khai production. Giá gói thuê bao, hoa hồng giới
+  thiệu, giá bấm quảng cáo và tỷ lệ đồng tài trợ là **mặc định giả
+  định gắn nhãn chưa chốt**, quản trị cấu hình được; trợ lý là
+  **cục bộ theo luật, không gọi AI bên ngoài, không bịa giá**:
+  - SMTP (lettre) cấu hình bằng `SMTP_HOST/PORT/USERNAME/PASSWORD/
+    FROM_EMAIL/FROM_NAME/TLS` (starttls/implicit/none), cấu hình
+    thiếu một phần thì lỗi khởi động nêu rõ biến thiếu, chưa cấu
+    hình dùng log transport phát triển; outbox gửi tới email người
+    nhận, thử lại backoff tối đa 5 lần rồi `failed` kèm lỗi cuối
+    (#10). Zalo/SMS là adapter placeholder chưa cấu hình, không
+    giả lập gửi. Chưa kiểm chứng với máy chủ SMTP thật.
+  - Gói thuê bao SaaS nhà cung cấp + gói cặp đôi Premium: giới hạn
+    chi nhánh/nhân sự/gói dịch vụ/lead tháng áp dụng thật khi tạo
+    chi nhánh/nhân sự, dùng thử 14 ngày, nâng/hạ gói, hủy cuối kỳ,
+    ân hạn rồi tạm khóa, hóa đơn thuê bao ghi nhận (#95). Quảng
+    cáo nổi bật gắn nhãn "Quảng cáo" tách khỏi xếp hạng, duyệt
+    trước khi chạy, lịch hiển thị, ngân sách trần tự dừng, đếm
+    hiển thị/bấm (#96).
+  - Đối tác giới thiệu/affiliate: mã/link/QR, attribution 90
+    ngày, chống tự giới thiệu và ghi nhận trùng, hoa hồng theo
+    booking chống ghi trùng, duyệt/clawback khi hủy, sao kê và
+    tổng đối soát (#97). Chiến dịch coupon toàn nền tảng đồng tài
+    trợ: nhà cung cấp tham gia với tỷ lệ chia chi phí, đổi coupon
+    ghi tách chi phí nền tảng/nhà cung cấp, giới hạn lượt (#98).
+  - Trợ lý cục bộ trả lời ngân sách/khách/checklist/ngày cưới từ
+    hồ sơ thật kèm nguồn số liệu; gợi ý nhập khách từ văn bản, đọc
+    số tiền báo giá (tr/triệu/k), xếp bàn theo hộ/sức chứa, cảnh
+    báo hạng mục vượt ngân sách — tất cả chờ người dùng duyệt mới
+    lưu (#99, #100).
+  - PWA cài được: manifest, service worker offline shell, trang
+    offline, nút cài đặt, đăng ký push subscription (gửi push
+    thật cần khóa VAPID chưa cấu hình); ứng dụng native/store
+    chưa làm (#101 còn mở một phần).
+  - API công khai: khóa theo tổ chức chỉ hiện một lần và lưu bản
+    băm, phạm vi organization/bookings/leads, giới hạn tần suất,
+    endpoint tổ chức/booking, OpenAPI JSON; webhook đăng ký theo
+    tổ chức, ký HMAC-SHA256, gửi HTTPS qua rustls kiểm chứng chứng
+    chỉ, gửi thử/gửi lại, thử lại backoff và nhật ký gửi (chưa
+    kiểm chứng với endpoint ngoài thật) (#102). Adapter Zalo OA/lịch Google/Apple/kế toán với
+    cấu hình che thông tin xác thực, xuất lịch iCal và CSV kế
+    toán thật; đồng bộ hai chiều thật chưa kiểm chứng (#103 còn
+    mở một phần).
+  - Phân tích thị trường ẩn danh: giá trung vị theo danh mục (nhóm
+    dưới 3 booking bị ẩn), nhu cầu theo tháng, dự báo lịch trống
+    từ giữ chỗ thật (#104). Sau cưới: nháp cảm ơn theo hộ gắn sổ
+    mừng, mốc kỷ niệm, link giới thiệu bạn bè (#105). Concierge:
+    hàng đợi yêu cầu, SLA 24 giờ, phân công, kiểm tra báo giá kèm
+    checklist và thông báo cho cặp đôi (#106).
+  - Đa ngôn ngữ Việt/Anh cho thiệp/website cưới (`?lang=en`, nút
+    chuyển, từ điển API) (#107). Storefront tên miền riêng: cấu
+    hình thương hiệu, token xác minh TXT, tra cứu theo host; cấp
+    phát DNS/TLS thật chưa làm (#108 còn mở một phần).
+  - Điểm thưởng từ booking hoàn thành (chống tích trùng), hạng
+    thành viên, hết hạn 12 tháng, đổi điểm thành voucher (#109).
+    Danh mục đối tác trăng mật/lưu trú/quà cưới gắn nhãn liên kết
+    và nhận lead; bảo hiểm chỉ nhận lead khi đối tác được đánh
+    dấu có giấy phép, nền tảng không bán bảo hiểm (#110 còn mở
+    một phần, #111).
+  - Quản trị nâng cao: tín hiệu gian lận tính từ dữ liệu thật
+    (lead trùng số điện thoại, tốc độ đổi coupon, bùng nổ đánh
+    giá) với hàng đợi xử lý, báo cáo điều hành GMV/gói/hoa hồng/
+    quảng cáo, cờ tính năng, tra audit theo tổ chức (#112). Xuất
+    dữ liệu cá nhân JSON và quy trình yêu cầu xóa tài khoản:
+    quản trị duyệt rồi ẩn danh hóa + thu hồi phiên, giữ dữ liệu
+    giao dịch theo nghĩa vụ pháp lý.
+  - Giao diện: bảng giá (giá giả định gắn nhãn), trang tăng
+    trưởng nhà cung cấp (gói/giới hạn, quảng cáo, khóa API/
+    webhook), trang đối tác, trang ưu đãi (điểm/concierge/đối
+    tác/xuất dữ liệu/xóa tài khoản), quản trị nền tảng, panel trợ
+    lý AI trong bảng điều khiển, chuyển Việt/Anh trên thiệp/
+    website cưới.
+
+### Added
+
 - GĐ4 vận hành nhà cung cấp (tính năng 73–94), chưa triển khai
   production; mọi mức lương khoán/hoa hồng, giá ảnh thêm, đơn giá
   phát sinh km/giờ và ký quỹ là **cấu hình nhà cung cấp tự nhập**,
