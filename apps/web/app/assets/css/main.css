@@ -1,0 +1,64 @@
+@import "tailwindcss";
+@import "@nuxt/ui";
+
+/*
+ * Wedding Hub design tokens (docs/02-design-frontend/ui-design-rules.md §8).
+ * Brand identity is not finalised yet (DESIGN.md "Việc chưa chốt"), so the
+ * palette stays a warm, professional rose/amber on neutral surfaces; status
+ * colours keep one fixed meaning across modules and never reuse brand red
+ * for danger/success semantics beyond their own tokens.
+ */
+:root {
+  /* Brand */
+  --wh-brand: #9f1239; /* rose-800: primary actions, links */
+  --wh-brand-hover: #881337; /* rose-900 */
+  --wh-brand-soft: #fff1f2; /* rose-50: tinted sections */
+  --wh-accent: #b45309; /* amber-700: sparing warm accent */
+  --wh-accent-soft: #fffbeb; /* amber-50 */
+
+  /* Neutral surfaces and text */
+  --wh-surface: #ffffff;
+  --wh-surface-muted: #fafaf9; /* stone-50 */
+  --wh-border: #e7e5e4; /* stone-200 */
+  --wh-text: #1c1917; /* stone-900 */
+  --wh-text-muted: #57534e; /* stone-600 */
+
+  /* Status (always paired with a text label, never colour alone) */
+  --wh-status-success: #15803d;
+  --wh-status-warning: #b45309;
+  --wh-status-danger: #b91c1c;
+  --wh-status-info: #1d4ed8;
+  --wh-status-neutral: #57534e;
+
+  /* Nuxt UI theme mapping */
+  --ui-primary: var(--wh-brand);
+  --ui-bg: var(--wh-surface);
+  --ui-bg-muted: var(--wh-surface-muted);
+  --ui-border: var(--wh-border);
+  --ui-text: var(--wh-text);
+  --ui-text-muted: var(--wh-text-muted);
+}
+
+.dark {
+  --wh-brand-soft: #4c0519;
+  --wh-accent-soft: #451a03;
+  --wh-surface: #1c1917;
+  --wh-surface-muted: #292524;
+  --wh-border: #44403c;
+  --wh-text: #fafaf9;
+  --wh-text-muted: #d6d3d1;
+}
+
+/* Vietnamese body text: system stack with full diacritic support. */
+body {
+  font-family:
+    "Be Vietnam Pro", system-ui, -apple-system, "Segoe UI", Roboto,
+    "Helvetica Neue", Arial, sans-serif;
+  color: var(--wh-text);
+  background: var(--wh-surface);
+}
+
+/* Money and tabular figures align in columns (ui-design-rules §8). */
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
