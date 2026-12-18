@@ -67,6 +67,21 @@ async function onLogout() {
           Kế hoạch cưới
         </NuxtLink>
         <NuxtLink
+          to="/bang-gia"
+          class="hover:text-(--wh-brand)"
+          :class="route.path === '/bang-gia' ? 'text-(--wh-brand)' : 'text-(--wh-text-muted)'"
+        >
+          Bảng giá
+        </NuxtLink>
+        <NuxtLink
+          v-if="auth.isSignedIn"
+          to="/uu-dai"
+          class="hover:text-(--wh-brand)"
+          :class="route.path === '/uu-dai' ? 'text-(--wh-brand)' : 'text-(--wh-text-muted)'"
+        >
+          Ưu đãi
+        </NuxtLink>
+        <NuxtLink
           v-if="auth.isSignedIn"
           to="/dat-lich"
           class="hover:text-(--wh-brand)"

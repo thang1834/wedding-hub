@@ -332,6 +332,9 @@ const planningFeatures = [
           </NuxtLink>
         </div>
       </section>
+
+      <!-- AI assistant (GĐ5): grounds answers in the selected project -->
+      <AiAssistantPanel class="mt-10" />
     </template>
   </div>
 </template>

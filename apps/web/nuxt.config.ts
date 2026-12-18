@@ -18,6 +18,11 @@ export default defineNuxtConfig({
     '/dat-lich/**': { ssr: false },
     '/nha-cung-cap/dat-lich': { ssr: false },
     '/quan-tri/**': { ssr: false },
+    // GĐ5 growth pages are behind the client-side session too (the
+    // public pricing page /bang-gia stays SSR for SEO).
+    '/nha-cung-cap/tang-truong': { ssr: false },
+    '/doi-tac': { ssr: false },
+    '/uu-dai': { ssr: false },
   },
   runtimeConfig: {
     public: {
@@ -33,6 +38,16 @@ export default defineNuxtConfig({
       meta: [
         { name: 'viewport', content: 'width=device-width, initial-scale=1' },
         { name: 'theme-color', content: '#9f1239' },
+        // PWA (feature 101): installable shell + iOS home-screen app.
+        { name: 'mobile-web-app-capable', content: 'yes' },
+        { name: 'apple-mobile-web-app-capable', content: 'yes' },
+        { name: 'apple-mobile-web-app-status-bar-style', content: 'default' },
+        { name: 'apple-mobile-web-app-title', content: 'Wedding Hub' },
+      ],
+      link: [
+        { rel: 'manifest', href: '/manifest.webmanifest' },
+        { rel: 'icon', type: 'image/png', href: '/icons/favicon.png' },
+        { rel: 'apple-touch-icon', href: '/icons/apple-touch-icon.png' },
       ],
     },
   },
