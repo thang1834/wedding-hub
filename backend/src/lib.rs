@@ -8,6 +8,7 @@ pub mod cache;
 pub mod config;
 pub mod error;
 pub mod lunar;
+pub mod marketplace;
 pub mod media;
 pub mod models;
 pub mod notifications;

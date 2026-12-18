@@ -6,8 +6,9 @@
 
 use crate::error::{ApiError, ApiResult};
 use crate::models::{
-    AuditEntry, Branch, ChecklistTemplate, District, MediaAsset, Membership, Notification,
-    OneTimeToken, Organization, PlanningEntity, Province, RefreshToken, ServiceCategory, User,
+    AuditEntry, BookingCompletion, Branch, ChecklistTemplate, District, MarketplaceEntity,
+    MediaAsset, Membership, Notification, OneTimeToken, Organization, PlanningEntity, Province,
+    RefreshToken, ServiceCategory, User,
 };
 use crate::seed_data;
 use async_trait::async_trait;
@@ -101,6 +102,25 @@ pub trait Store: Send + Sync {
     /// callers must re-check scope before exposing anything.
     async fn planning_entities_all(&self, kind: &str) -> ApiResult<Vec<PlanningEntity>>;
     async fn delete_planning_entity(&self, kind: &str, id: Uuid) -> ApiResult<()>;
+
+    // GĐ2 marketplace aggregates (features #35-#52). `scope_id` is the
+    // isolation key per kind (organization / project / user / thread);
+    // cross-scope listing is for public catalogue + admin queues only and
+    // callers must re-check scope before exposing anything.
+    async fn put_marketplace_entity(
+        &self,
+        entity: MarketplaceEntity,
+    ) -> ApiResult<MarketplaceEntity>;
+    async fn marketplace_entity(
+        &self,
+        kind: &str,
+        id: Uuid,
+    ) -> ApiResult<Option<MarketplaceEntity>>;
+    async fn marketplace_entities(&self, kind: &str) -> ApiResult<Vec<MarketplaceEntity>>;
+    async fn delete_marketplace_entity(&self, kind: &str, id: Uuid) -> ApiResult<()>;
+    /// Record that a booking completed so the couple may review the vendor
+    /// (feature #42). GĐ3 booking completion is the production caller.
+    async fn record_booking_completion(&self, completion: BookingCompletion) -> ApiResult<()>;
 }
 
 pub type SharedStore = Arc<dyn Store>;
@@ -117,6 +137,7 @@ struct MemoryData {
     notifications: HashMap<Uuid, Notification>,
     audit: Vec<AuditEntry>,
     planning: HashMap<(String, Uuid), PlanningEntity>,
+    marketplace: HashMap<(String, Uuid), MarketplaceEntity>,
 }
 
 pub struct MemoryStore {
@@ -598,6 +619,75 @@ impl Store for MemoryStore {
             .await
             .planning
             .remove(&(kind.to_owned(), id));
+        Ok(())
+    }
+
+    async fn put_marketplace_entity(
+        &self,
+        entity: MarketplaceEntity,
+    ) -> ApiResult<MarketplaceEntity> {
+        self.data
+            .write()
+            .await
+            .marketplace
+            .insert((entity.kind.clone(), entity.id), entity.clone());
+        Ok(entity)
+    }
+
+    async fn marketplace_entity(
+        &self,
+        kind: &str,
+        id: Uuid,
+    ) -> ApiResult<Option<MarketplaceEntity>> {
+        Ok(self
+            .data
+            .read()
+            .await
+            .marketplace
+            .get(&(kind.to_owned(), id))
+            .cloned())
+    }
+
+    async fn marketplace_entities(&self, kind: &str) -> ApiResult<Vec<MarketplaceEntity>> {
+        let mut items: Vec<_> = self
+            .data
+            .read()
+            .await
+            .marketplace
+            .values()
+            .filter(|e| e.kind == kind)
+            .cloned()
+            .collect();
+        items.sort_by_key(|e| e.created_at);
+        Ok(items)
+    }
+
+    async fn delete_marketplace_entity(&self, kind: &str, id: Uuid) -> ApiResult<()> {
+        self.data
+            .write()
+            .await
+            .marketplace
+            .remove(&(kind.to_owned(), id));
+        Ok(())
+    }
+
+    async fn record_booking_completion(&self, completion: BookingCompletion) -> ApiResult<()> {
+        let now = chrono::Utc::now();
+        let entity = MarketplaceEntity {
+            kind: "booking_completions".to_owned(),
+            id: completion.booking_id,
+            scope_id: Some(completion.organization_id),
+            payload: serde_json::json!({
+                "bookingId": completion.booking_id,
+                "weddingProjectId": completion.wedding_project_id,
+                "coupleUserId": completion.couple_user_id,
+                "organizationId": completion.organization_id,
+                "completedAt": completion.completed_at,
+            }),
+            created_at: now,
+            updated_at: now,
+        };
+        self.put_marketplace_entity(entity).await?;
         Ok(())
     }
 }

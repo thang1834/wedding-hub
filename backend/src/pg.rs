@@ -5,8 +5,9 @@
 use crate::config::AppConfig;
 use crate::error::{ApiError, ApiResult};
 use crate::models::{
-    AuditEntry, Branch, ChecklistTemplate, District, MediaAsset, Membership, Notification,
-    OneTimeToken, Organization, PlanningEntity, Province, RefreshToken, ServiceCategory, User,
+    AuditEntry, BookingCompletion, Branch, ChecklistTemplate, District, MarketplaceEntity,
+    MediaAsset, Membership, Notification, OneTimeToken, Organization, PlanningEntity, Province,
+    RefreshToken, ServiceCategory, User,
 };
 use crate::store::{SharedStore, Store};
 use async_trait::async_trait;
@@ -56,6 +57,13 @@ pub async fn connect_and_migrate(config: &AppConfig) -> Result<SharedStore, Stri
                 "planning".into(),
                 sqlx::migrate::MigrationType::Simple,
                 include_str!("../migrations/0003_planning.sql").into_sql_str(),
+                false,
+            ),
+            sqlx::migrate::Migration::new(
+                4,
+                "marketplace".into(),
+                sqlx::migrate::MigrationType::Simple,
+                include_str!("../migrations/0004_marketplace.sql").into_sql_str(),
                 false,
             ),
         ]),
@@ -234,6 +242,43 @@ fn planning_from_row(kind: &str, row: &PgRow) -> PlanningEntity {
         kind: kind.to_owned(),
         id: row.get("id"),
         project_id: row.get("project_id"),
+        payload: row.get("payload"),
+        created_at: row.get("created_at"),
+        updated_at: row.get("updated_at"),
+    }
+}
+
+/// Whitelist mapping a marketplace kind to its table (migration 0004).
+/// Kinds come from code, never from user input.
+fn marketplace_table(kind: &str) -> ApiResult<&'static str> {
+    Ok(match kind {
+        "vendor_profiles" => "vendor_profiles",
+        "service_packages" => "service_packages",
+        "freelancer_profiles" => "freelancer_profiles",
+        "guides" => "guides",
+        "quote_requests" => "quote_requests",
+        "vendor_leads" => "vendor_leads",
+        "vendor_quotes" => "vendor_quotes",
+        "message_threads" => "message_threads",
+        "messages" => "messages",
+        "favorites" => "favorites",
+        "shortlist_shares" => "shortlist_shares",
+        "coupons" => "coupons",
+        "coupon_redemptions" => "coupon_redemptions",
+        "vendor_combos" => "vendor_combos",
+        "reviews" => "reviews",
+        "content_reports" => "content_reports",
+        "analytics_events" => "analytics_events",
+        "booking_completions" => "booking_completions",
+        _ => return Err(ApiError::internal("marketplace kind", &"unknown kind")),
+    })
+}
+
+fn marketplace_from_row(kind: &str, row: &PgRow) -> MarketplaceEntity {
+    MarketplaceEntity {
+        kind: kind.to_owned(),
+        id: row.get("id"),
+        scope_id: row.get("scope_id"),
         payload: row.get("payload"),
         created_at: row.get("created_at"),
         updated_at: row.get("updated_at"),
@@ -950,6 +995,93 @@ impl Store for PgStore {
             .execute(&self.pool)
             .await
             .map_err(|e| map_error("delete planning entity", &e))?;
+        Ok(())
+    }
+
+    async fn put_marketplace_entity(
+        &self,
+        entity: MarketplaceEntity,
+    ) -> ApiResult<MarketplaceEntity> {
+        let table = marketplace_table(&entity.kind)?;
+        let sql = format!(
+            "INSERT INTO {table} (id, scope_id, payload, created_at, updated_at) \
+             VALUES ($1, $2, $3, $4, $5) \
+             ON CONFLICT (id) DO UPDATE SET scope_id = EXCLUDED.scope_id, \
+             payload = EXCLUDED.payload, updated_at = EXCLUDED.updated_at"
+        );
+        sqlx::query(sqlx::AssertSqlSafe(sql))
+            .bind(entity.id)
+            .bind(entity.scope_id)
+            .bind(&entity.payload)
+            .bind(entity.created_at)
+            .bind(entity.updated_at)
+            .execute(&self.pool)
+            .await
+            .map_err(|e| map_error("put marketplace entity", &e))?;
+        Ok(entity)
+    }
+
+    async fn marketplace_entity(
+        &self,
+        kind: &str,
+        id: Uuid,
+    ) -> ApiResult<Option<MarketplaceEntity>> {
+        let table = marketplace_table(kind)?;
+        let sql = format!(
+            "SELECT id, scope_id, payload, created_at, updated_at FROM {table} WHERE id = $1"
+        );
+        let row = sqlx::query(sqlx::AssertSqlSafe(sql))
+            .bind(id)
+            .fetch_optional(&self.pool)
+            .await
+            .map_err(|e| map_error("marketplace entity", &e))?;
+        Ok(row.as_ref().map(|row| marketplace_from_row(kind, row)))
+    }
+
+    async fn marketplace_entities(&self, kind: &str) -> ApiResult<Vec<MarketplaceEntity>> {
+        let table = marketplace_table(kind)?;
+        let sql = format!(
+            "SELECT id, scope_id, payload, created_at, updated_at FROM {table} \
+             ORDER BY created_at"
+        );
+        let rows = sqlx::query(sqlx::AssertSqlSafe(sql))
+            .fetch_all(&self.pool)
+            .await
+            .map_err(|e| map_error("marketplace entities", &e))?;
+        Ok(rows
+            .iter()
+            .map(|row| marketplace_from_row(kind, row))
+            .collect())
+    }
+
+    async fn delete_marketplace_entity(&self, kind: &str, id: Uuid) -> ApiResult<()> {
+        let table = marketplace_table(kind)?;
+        let sql = format!("DELETE FROM {table} WHERE id = $1");
+        sqlx::query(sqlx::AssertSqlSafe(sql))
+            .bind(id)
+            .execute(&self.pool)
+            .await
+            .map_err(|e| map_error("delete marketplace entity", &e))?;
+        Ok(())
+    }
+
+    async fn record_booking_completion(&self, completion: BookingCompletion) -> ApiResult<()> {
+        let now = chrono::Utc::now();
+        let entity = MarketplaceEntity {
+            kind: "booking_completions".to_owned(),
+            id: completion.booking_id,
+            scope_id: Some(completion.organization_id),
+            payload: serde_json::json!({
+                "bookingId": completion.booking_id,
+                "weddingProjectId": completion.wedding_project_id,
+                "coupleUserId": completion.couple_user_id,
+                "organizationId": completion.organization_id,
+                "completedAt": completion.completed_at,
+            }),
+            created_at: now,
+            updated_at: now,
+        };
+        self.put_marketplace_entity(entity).await?;
         Ok(())
     }
 }

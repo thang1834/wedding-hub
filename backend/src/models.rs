@@ -173,6 +173,36 @@ pub struct PlanningEntity {
     pub updated_at: DateTime<Utc>,
 }
 
+/// One GĐ2 marketplace aggregate row (features #35-#52), following the same
+/// JSONB-document pattern as [`PlanningEntity`]. `kind` selects the table
+/// (`vendor_profiles`, `vendor_leads`, ...); `scope_id` is the isolation
+/// key for the kind (organization, wedding project, user, thread, ...) and
+/// is `None` only for platform-wide rows (guides, platform coupons,
+/// reports). Handlers must re-check scope before exposing anything.
+#[derive(Debug, Clone)]
+pub struct MarketplaceEntity {
+    pub kind: String,
+    pub id: Uuid,
+    pub scope_id: Option<Uuid>,
+    pub payload: Value,
+    pub created_at: DateTime<Utc>,
+    pub updated_at: DateTime<Utc>,
+}
+
+/// Registry row proving a booking really completed (feature #42). GĐ3
+/// booking completion will populate this; until then only tests and future
+/// booking code write it through `Store::record_booking_completion`.
+/// A review is eligible only when a row exists for the booking and the
+/// reviewing couple.
+#[derive(Debug, Clone)]
+pub struct BookingCompletion {
+    pub booking_id: Uuid,
+    pub wedding_project_id: Option<Uuid>,
+    pub couple_user_id: Uuid,
+    pub organization_id: Uuid,
+    pub completed_at: DateTime<Utc>,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ChecklistTemplate {

@@ -71,6 +71,27 @@ fn templates() -> &'static HashMap<&'static str, (&'static str, &'static str)> {
                 ),
             ),
             (
+                "quote_request_received",
+                (
+                    "Bạn có yêu cầu báo giá mới",
+                    "Một cặp đôi vừa gửi yêu cầu báo giá {{category}} cho ngày {{eventDate}}. Mở Wedding Hub để xem và phản hồi.",
+                ),
+            ),
+            (
+                "quote_received",
+                (
+                    "Bạn nhận được báo giá mới",
+                    "{{vendorName}} vừa gửi báo giá cho yêu cầu của bạn. Mở Wedding Hub để so sánh.",
+                ),
+            ),
+            (
+                "message_received",
+                (
+                    "Bạn có tin nhắn mới",
+                    "{{senderName}} vừa nhắn tin cho bạn trên Wedding Hub.",
+                ),
+            ),
+            (
                 "member_invited",
                 (
                     "Bạn được mời vào {{organizationName}}",

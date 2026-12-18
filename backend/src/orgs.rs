@@ -63,7 +63,7 @@ const INVITABLE_ROLES: &[&str] = &[
     ROLE_FREELANCER,
 ];
 
-fn slugify(name: &str) -> String {
+pub(crate) fn slugify(name: &str) -> String {
     let mut slug = String::new();
     let mut last_dash = true;
     for ch in name.to_lowercase().chars() {
