@@ -12,6 +12,12 @@ export default defineNuxtConfig({
     // Vendor dashboard needs the client-side session too (public vendor
     // profiles under /nha-cung-cap/[slug] stay SSR for SEO).
     '/nha-cung-cap/quan-ly': { ssr: false },
+    // Booking area (GĐ3) is behind the client-side session too
+    // (public vendor profiles under /nha-cung-cap/[slug] stay SSR).
+    '/dat-lich': { ssr: false },
+    '/dat-lich/**': { ssr: false },
+    '/nha-cung-cap/dat-lich': { ssr: false },
+    '/quan-tri/**': { ssr: false },
   },
   runtimeConfig: {
     public: {

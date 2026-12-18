@@ -14,6 +14,7 @@ useSeoMeta({ title: 'Yêu cầu báo giá của tôi', robots: 'noindex' });
 
 const api = useApi();
 const toast = useToast();
+const bookingApi = useBookingApi();
 const { categories, provinces } = useReferenceData();
 const categoryLabels = computed(() => labelMap(categories.data.value));
 const provinceLabels = computed(() => labelMap(provinces.data.value));
@@ -128,10 +129,80 @@ async function cancelRequest() {
   }
 }
 
+// --- Accept a quote & book (GĐ3) -------------------------------------------
+// Approving the quote then creating the booking; money goes straight
+// from the couple to the vendor (the platform never holds it) and the
+// deposit split on the payment schedule is an assumed default.
+const bookingQuote = ref<Quote | null>(null);
+const bookingForm = reactive({
+  startsAt: '',
+  endsAt: '',
+  location: '',
+  couponCode: '',
+});
+const bookingSubmitting = ref(false);
+const approvedQuoteIds = ref<Set<string>>(new Set());
+
+function openBookingForm(quote: Quote) {
+  bookingQuote.value = quote;
+  const eventDate = selectedRequest.value?.eventDate;
+  bookingForm.startsAt = eventDate
+    ? toDateTimeInput(`${toDateInput(eventDate)}T09:00:00`)
+    : '';
+  bookingForm.endsAt = eventDate
+    ? toDateTimeInput(`${toDateInput(eventDate)}T17:00:00`)
+    : '';
+  bookingForm.location = selectedRequest.value?.venue ?? '';
+  bookingForm.couponCode = '';
+}
+
+async function submitBooking() {
+  const quote = bookingQuote.value;
+  const projectId =
+    selectedRequest.value?.weddingProjectId ?? selectedProject.value?.id;
+  const startsAt = fromDateTimeInput(bookingForm.startsAt);
+  const endsAt = fromDateTimeInput(bookingForm.endsAt);
+  if (!quote || !projectId || !startsAt || !endsAt) {
+    toast.add({
+      title: 'Hãy chọn báo giá và nhập thời gian bắt đầu / kết thúc',
+      color: 'warning',
+    });
+    return;
+  }
+  bookingSubmitting.value = true;
+  try {
+    const alreadyApproved =
+      approvedQuoteIds.value.has(quote.id) ||
+      ['accepted', 'approved'].includes(quote.status ?? '');
+    if (!alreadyApproved) {
+      await bookingApi.approveQuote(quote.id);
+      approvedQuoteIds.value = new Set([...approvedQuoteIds.value, quote.id]);
+    }
+    const booking = await bookingApi.createBooking({
+      quoteId: quote.id,
+      weddingProjectId: projectId,
+      startsAt,
+      endsAt,
+      location: optionalText(bookingForm.location),
+      couponCode: optionalText(bookingForm.couponCode),
+    });
+    toast.add({ title: 'Đã chấp nhận báo giá và tạo đặt lịch', color: 'success' });
+    await navigateTo(`/dat-lich/${booking.id}`);
+  } catch (err) {
+    toast.add({
+      title: errorMessage(err, 'Đặt lịch không thành công.'),
+      color: 'error',
+    });
+  } finally {
+    bookingSubmitting.value = false;
+  }
+}
+
 watch(selectedProjectId, () => {
   selectedRequestId.value = null;
   detail.value = null;
   comparisonQuotes.value = [];
+  bookingQuote.value = null;
   loadRequests();
 });
 onMounted(loadRequests);
@@ -389,6 +460,97 @@ async function checkCoupon() {
                       tính thêm” đã cộng VAT vào tổng, báo giá “đã gồm VAT”
                       thì VAT nằm trong giá hạng mục.
                     </p>
+                    <ul class="mt-4 space-y-2">
+                      <li
+                        v-for="quote in comparisonQuotes"
+                        :key="quote.id"
+                        class="flex flex-wrap items-center gap-2 rounded-xl bg-(--wh-surface-muted) px-3 py-2"
+                      >
+                        <span class="min-w-0 flex-1 font-medium">
+                          {{ quote.vendorName ?? 'Nhà cung cấp' }}
+                          <span class="text-(--wh-text-muted)">
+                            · {{ formatMoney(quote.totalVnd) }}
+                          </span>
+                        </span>
+                        <UButton
+                          size="sm"
+                          color="primary"
+                          icon="i-lucide-calendar-check"
+                          @click="openBookingForm(quote)"
+                        >
+                          Chấp nhận báo giá &amp; đặt lịch
+                        </UButton>
+                      </li>
+                    </ul>
+                    <form
+                      v-if="bookingQuote"
+                      class="mt-4 grid gap-3 rounded-xl border border-(--wh-border) p-4 sm:grid-cols-2"
+                      @submit.prevent="submitBooking"
+                    >
+                      <h4 class="font-semibold sm:col-span-2">
+                        Đặt lịch với {{ bookingQuote.vendorName ?? 'nhà cung cấp' }}
+                        ({{ formatMoney(bookingQuote.totalVnd) }})
+                      </h4>
+                      <p class="text-sm text-(--wh-text-muted) sm:col-span-2">
+                        {{ MONEY_MODEL_NOTE }} Tỉ lệ đặt cọc trên lịch thanh
+                        toán là {{ ASSUMED_DEFAULTS_LABEL }}.
+                      </p>
+                      <div>
+                        <label class="wh-label" for="booking-starts-at">Bắt đầu *</label>
+                        <input
+                          id="booking-starts-at"
+                          v-model="bookingForm.startsAt"
+                          type="datetime-local"
+                          class="wh-input"
+                        />
+                      </div>
+                      <div>
+                        <label class="wh-label" for="booking-ends-at">Kết thúc *</label>
+                        <input
+                          id="booking-ends-at"
+                          v-model="bookingForm.endsAt"
+                          type="datetime-local"
+                          class="wh-input"
+                        />
+                      </div>
+                      <div>
+                        <label class="wh-label" for="booking-location">Địa điểm</label>
+                        <input
+                          id="booking-location"
+                          v-model="bookingForm.location"
+                          type="text"
+                          class="wh-input"
+                        />
+                      </div>
+                      <div>
+                        <label class="wh-label" for="booking-coupon">Mã ưu đãi (nếu có)</label>
+                        <input
+                          id="booking-coupon"
+                          v-model="bookingForm.couponCode"
+                          type="text"
+                          class="wh-input"
+                        />
+                      </div>
+                      <div class="flex flex-wrap gap-2 sm:col-span-2">
+                        <UButton
+                          type="submit"
+                          color="primary"
+                          icon="i-lucide-calendar-check"
+                          :loading="bookingSubmitting"
+                          :disabled="bookingSubmitting"
+                        >
+                          Chấp nhận báo giá &amp; đặt lịch
+                        </UButton>
+                        <UButton
+                          type="button"
+                          color="neutral"
+                          variant="ghost"
+                          @click="bookingQuote = null"
+                        >
+                          Huỷ
+                        </UButton>
+                      </div>
+                    </form>
                   </div>
                 </article>
               </div>

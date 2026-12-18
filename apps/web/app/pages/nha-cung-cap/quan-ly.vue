@@ -691,12 +691,20 @@ onMounted(async () => {
           </UBadge>
         </div>
         <UButton
+          to="/nha-cung-cap/dat-lich"
+          color="primary"
+          variant="soft"
+          icon="i-lucide-calendar-days"
+          class="ml-auto"
+        >
+          Quản lý đặt lịch
+        </UButton>
+        <UButton
           v-if="profile?.slug"
           :to="`/nha-cung-cap/${profile.slug}`"
           color="neutral"
           variant="outline"
           icon="i-lucide-external-link"
-          class="ml-auto"
         >
           Xem hồ sơ công khai
         </UButton>

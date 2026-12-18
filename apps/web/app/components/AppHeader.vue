@@ -66,6 +66,14 @@ async function onLogout() {
         >
           Kế hoạch cưới
         </NuxtLink>
+        <NuxtLink
+          v-if="auth.isSignedIn"
+          to="/dat-lich"
+          class="hover:text-(--wh-brand)"
+          :class="route.path.startsWith('/dat-lich') ? 'text-(--wh-brand)' : 'text-(--wh-text-muted)'"
+        >
+          Đặt lịch
+        </NuxtLink>
       </nav>
 
       <div class="ml-auto flex items-center gap-2">
