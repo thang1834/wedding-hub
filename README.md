@@ -108,10 +108,10 @@ sự kiện → dữ liệu giá và nhu cầu cho lần bán tiếp theo.
 > tĩnh demo mode (banner "Bản demo — dữ liệu mẫu, chưa deploy
 > chính thức", dữ liệu mẫu gắn nhãn, base `/wedding-hub/`) để
 > xem giao diện tại `https://thang1834.github.io/wedding-hub/`
-> khi Pages được bật — repo đang Private nên Pages có thể cần
-> gói/trạng thái public do chủ repo quyết, workflow không tự đổi
-> visibility; demo không có backend, trang cần đăng nhập hiện
-> thông báo demo thay vì lỗi.
+> — repo đã chuyển từ Private sang public và bản demo Pages đã bật
+> (dữ liệu mẫu gắn nhãn demo, không phải production); demo không có
+> backend, trang cần đăng nhập hiện thông báo demo thay vì lỗi.
+> Bảng theo dõi: [GitHub Project #14](https://github.com/users/thang1834/projects/14).
 
 ## Năm phía của nền tảng
 
@@ -255,7 +255,7 @@ Chưa gắn lịch ngày tháng cho từng giai đoạn.
 
 ## Tài liệu
 
-Mục lục đầy đủ mọi file tài liệu: [docs/README.md](docs/README.md).
+Mục lục đầy đủ mọi file tài liệu: [docs/README.md](docs/README.md). Bảng theo dõi dự án: [GitHub Project #14](https://github.com/users/thang1834/projects/14).
 
 | Tài liệu | Nội dung |
 |---|---|
