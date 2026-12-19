@@ -32,6 +32,13 @@ jobs:
             echo "::warning::TU_DONG_HOA_PAT missing or not usable for this repo; falling back to github.token"
             echo "GH_TOKEN=$FALLBACK_TOKEN" >> "$GITHUB_ENV"
           fi
+      - name: Bookkeeping issue comments (if script present)
+        run: |
+          if [ -f scripts/bookkeeping_issue_comments.py ]; then
+            python3 scripts/bookkeeping_issue_comments.py
+          else
+            echo "No bookkeeping comment script; skipping."
+          fi
       - name: Create PR if missing
         run: |
           if ! gh pr view "${GITHUB_REF_NAME}" --json number >/dev/null 2>&1; then
@@ -43,13 +50,6 @@ jobs:
               exit 1
             fi
             echo "$OUT"
-          fi
-      - name: Bookkeeping issue comments (if script present)
-        run: |
-          if [ -f scripts/bookkeeping_issue_comments.py ]; then
-            python3 scripts/bookkeeping_issue_comments.py
-          else
-            echo "No bookkeeping comment script; skipping."
           fi
       - name: Merge when checks pass
         run: |
