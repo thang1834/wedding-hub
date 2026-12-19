@@ -14,19 +14,31 @@ jobs:
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
-      - name: Create PR if missing
+      - name: Select token (PAT if usable for this repo, else github.token)
         env:
-          GH_TOKEN: ${{ secrets.TU_DONG_HOA_PAT || github.token }}
+          PAT_TOKEN: ${{ secrets.TU_DONG_HOA_PAT }}
+          FALLBACK_TOKEN: ${{ github.token }}
+        run: |
+          if [ -n "$PAT_TOKEN" ] && GH_TOKEN="$PAT_TOKEN" gh api "repos/${GITHUB_REPOSITORY}" --jq .full_name >/dev/null 2>&1; then
+            echo "Using TU_DONG_HOA_PAT"
+            echo "GH_TOKEN=$PAT_TOKEN" >> "$GITHUB_ENV"
+          else
+            echo "::warning::TU_DONG_HOA_PAT missing or not usable for this repo; falling back to github.token"
+            echo "GH_TOKEN=$FALLBACK_TOKEN" >> "$GITHUB_ENV"
+          fi
+      - name: Create PR if missing
         run: |
           if ! gh pr view "${GITHUB_REF_NAME}" --json number >/dev/null 2>&1; then
             TITLE=$(git log -1 --pretty=%s)
-            gh pr create --base main --head "${GITHUB_REF_NAME}" \
+            if ! OUT=$(gh pr create --base main --head "${GITHUB_REF_NAME}" \
               --title "${TITLE}" \
-              --body "Tự động mở PR từ branch ${GITHUB_REF_NAME}; tự gộp khi CI xanh đúng head, không xoá branch."
+              --body "Tự động mở PR từ branch ${GITHUB_REF_NAME}; tự gộp khi CI xanh đúng head, không xoá branch." 2>&1); then
+              echo "::error::gh pr create failed: $OUT"
+              exit 1
+            fi
+            echo "$OUT"
           fi
       - name: Bookkeeping issue comments (if script present)
-        env:
-          GH_TOKEN: ${{ secrets.TU_DONG_HOA_PAT || github.token }}
         run: |
           if [ -f scripts/bookkeeping_issue_comments.py ]; then
             python3 scripts/bookkeeping_issue_comments.py
@@ -34,8 +46,6 @@ jobs:
             echo "No bookkeeping comment script; skipping."
           fi
       - name: Merge when checks pass
-        env:
-          GH_TOKEN: ${{ secrets.TU_DONG_HOA_PAT || github.token }}
         run: |
           STATE=pending
           for i in $(seq 1 90); do
