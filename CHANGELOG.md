@@ -11,6 +11,16 @@ bản bắt đầu từ **1.0.0** (khởi tạo tài liệu); từ GĐ0 các m�
 
 ### Added
 
+- 2026-12-20: Demo mode (GitHub Pages) có mock API đầy đủ dữ liệu mẫu
+  gắn nhãn demo: khu vực cặp đôi (tổng quan đếm ngược/checklist/khách
+  mời RSVP/ngân sách hai nhà, sự kiện, sơ đồ bàn, sổ tiền mừng, kịch
+  bản, tài liệu, moodboard, thành viên, đón khách, yêu cầu báo giá,
+  yêu thích, đặt lịch, thông báo) và dashboard nhà cung cấp/quản trị
+  đều hiển thị số liệu mẫu nhất quán thay vì số 0/trang trống; phiên
+  demo "Minh (demo)". Chỉ bật khi `NUXT_PUBLIC_DEMO_MODE=true`, bản
+  thường không đổi.
+
+
 - Tiếp tục code sau GĐ5 (18/12/2026, chưa deploy production;
   #101/#103/#108/#110 vẫn mở vì phần còn lại phụ thuộc bên
   ngoài): Web Push máy chủ (VAPID env, ký ES256 RFC 8292, mã hóa

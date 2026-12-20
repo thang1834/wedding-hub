@@ -1,4 +1,5 @@
 import type { ApiEnvelope, ApiFieldError } from '~/types/api';
+import { demoApiRoute } from '~/utils/demoApi';
 
 /** Error thrown for every failed API call, carrying the envelope fields. */
 export class ApiError extends Error {
@@ -62,6 +63,16 @@ export async function rawApiRequest<T>(
   options: ApiRequestOptions = {},
   accessToken?: string | null,
 ): Promise<T> {
+  // Demo mode (static GitHub Pages preview) has no backend: answer
+  // every call from the labelled mock data instead of the network.
+  if (isDemoMode()) {
+    return demoApiRoute(
+      options.method ?? 'GET',
+      path,
+      options.body,
+      options.query as Record<string, unknown> | undefined,
+    ) as T;
+  }
   let envelope: ApiEnvelope<T>;
   try {
     envelope = await $fetch<ApiEnvelope<T>>(`${apiBaseUrl()}${path}`, {

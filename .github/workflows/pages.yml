@@ -2,13 +2,11 @@ name: GitHub Pages (demo)
 
 # Static demo for https://thang1834.github.io/wedding-hub/ — labelled
 # sample data only (NUXT_PUBLIC_DEMO_MODE=true), no backend: the API
-# base URL is intentionally empty and signed-in areas show a demo
-# notice. This is NOT a production deploy. The project site serves
+# base URL is intentionally empty and every API call is answered
+# locally with labelled mock data. This is NOT a production deploy. The project site serves
 # under /wedding-hub/, so the build bakes that base path in via
-# NUXT_APP_BASE_URL. Note: the repo is private; GitHub Pages must be
-# enabled for the repo (and, on plans without private Pages, the repo
-# made public by the owner) before the deploy job can publish — this
-# workflow does not change repo visibility.
+# NUXT_APP_BASE_URL. Repo is public and Pages is enabled with the
+# GitHub Actions source.
 
 on:
   push:

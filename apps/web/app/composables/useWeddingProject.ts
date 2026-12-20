@@ -89,6 +89,37 @@ export function useExportDownload(projectId: string) {
   const downloading = ref<string | null>(null);
 
   async function download(kind: ExportKind, format: ExportFormat) {
+    // Demo mode has no backend to render exports: hand back a small
+    // labelled CSV built from the mock figures instead of failing.
+    if (isDemoMode()) {
+      downloading.value = `${kind}-${format}`;
+      try {
+        const rows = [
+          'Wedding Hub — bản demo, dữ liệu mẫu',
+          `Kế hoạch,Minh (demo) & Anh (demo)`,
+          `Loại xuất,${kind}`,
+          'Khách mời,86 hộ / 214 người / 156 người xác nhận (demo)',
+          'Ngân sách dự toán,485000000 (demo)',
+          'Đã ký,398000000 (demo)',
+          'Đã trả,186000000 (demo)',
+          'Còn nợ,212000000 (demo)',
+        ];
+        const blob = new Blob([`﻿${rows.join('\n')}`], {
+          type: 'text/csv;charset=utf-8',
+        });
+        const objectUrl = URL.createObjectURL(blob);
+        const link = document.createElement('a');
+        link.href = objectUrl;
+        link.download = `demo-${kind}.csv`;
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+        URL.revokeObjectURL(objectUrl);
+      } finally {
+        downloading.value = null;
+      }
+      return;
+    }
     const apiBase = (config.public.apiBaseUrl as string).replace(/\/$/, '');
     const url = `${apiBase}/wedding-projects/${projectId}/exports/${kind}?format=${format}`;
     downloading.value = `${kind}-${format}`;

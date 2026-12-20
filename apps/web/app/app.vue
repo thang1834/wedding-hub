@@ -5,6 +5,26 @@
 const auth = useAuthStore();
 auth.syncFromCookies();
 
+// Demo mode has no real account: seed the labelled demo session so
+// the header and signed-in areas render as Minh (demo) with mock data.
+if (isDemoMode() && !auth.user) {
+  auth.user = DEMO_USER;
+  auth.accessToken = 'demo-access-token';
+  auth.memberships = [
+    {
+      id: 'demo-membership-studio',
+      organizationId: 'demo-org-studio',
+      userId: DEMO_USER.id,
+      role: 'VENDOR_OWNER',
+      branchId: null,
+      status: 'active',
+      createdAt: DEMO_USER.createdAt,
+      organizationName: 'Studio Ánh Sáng (demo)',
+      organizationKind: 'studio',
+    },
+  ];
+}
+
 onMounted(async () => {
   if (auth.isSignedIn && !auth.user) {
     try {
