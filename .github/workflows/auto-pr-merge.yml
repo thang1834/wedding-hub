@@ -1,0 +1,68 @@
+# Tự mở PR từ branch claude/* và tự gộp khi CI xanh đúng head.
+# Không xoá branch sau khi gộp. Tắt khẩn cấp: Actions -> workflow này -> Disable.
+name: Auto PR and merge
+on:
+  push:
+    branches: ['claude/**']
+permissions:
+  contents: write
+  pull-requests: write
+  issues: write
+jobs:
+  auto:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Select token (PAT if usable for this repo, else github.token)
+        env:
+          PAT_TOKEN: ${{ secrets.TU_DONG_HOA_PAT }}
+          FALLBACK_TOKEN: ${{ github.token }}
+        run: |
+          # Public repo is readable by any token; require push permission so a
+          # PAT scoped to other repos does not get selected and then fail.
+          PAT_PUSH=""
+          if [ -n "$PAT_TOKEN" ]; then
+            PAT_PUSH=$(GH_TOKEN="$PAT_TOKEN" gh api "repos/${GITHUB_REPOSITORY}" --jq .permissions.push 2>/dev/null || true)
+          fi
+          if [ "$PAT_PUSH" = "true" ]; then
+            echo "Using TU_DONG_HOA_PAT"
+            echo "GH_TOKEN=$PAT_TOKEN" >> "$GITHUB_ENV"
+          else
+            echo "::warning::TU_DONG_HOA_PAT missing or not usable for this repo; falling back to github.token"
+            echo "GH_TOKEN=$FALLBACK_TOKEN" >> "$GITHUB_ENV"
+          fi
+      - name: Bookkeeping issue comments (if script present)
+        run: |
+          if [ -f scripts/bookkeeping_issue_comments.py ]; then
+            python3 scripts/bookkeeping_issue_comments.py
+          else
+            echo "No bookkeeping comment script; skipping."
+          fi
+      - name: Create PR if missing
+        run: |
+          if ! gh pr view "${GITHUB_REF_NAME}" --json number >/dev/null 2>&1; then
+            TITLE=$(git log -1 --pretty=%s)
+            if ! OUT=$(gh pr create --base main --head "${GITHUB_REF_NAME}" \
+              --title "${TITLE}" \
+              --body "Tự động mở PR từ branch ${GITHUB_REF_NAME}; tự gộp khi CI xanh đúng head, không xoá branch." 2>&1); then
+              echo "::error::gh pr create failed: $OUT"
+              exit 1
+            fi
+            echo "$OUT"
+          fi
+      - name: Merge when checks pass
+        run: |
+          STATE=pending
+          for i in $(seq 1 90); do
+            STATE=$(gh pr view "${GITHUB_REF_NAME}" --json statusCheckRollup --jq '[.statusCheckRollup[] | select(.name != "auto")] | if length == 0 then "pending" elif all(.conclusion == "SUCCESS" or .conclusion == "SKIPPED" or .conclusion == "NEUTRAL") then "success" elif any(.conclusion == "FAILURE" or .conclusion == "CANCELLED" or .conclusion == "TIMED_OUT") then "failure" else "pending" end')
+            echo "checks: $STATE"
+            [ "$STATE" = success ] && break
+            [ "$STATE" = failure ] && exit 1
+            sleep 20
+          done
+          if [ "$STATE" != success ]; then
+            echo "CI chưa xanh sau thời gian chờ (state=$STATE); không gộp."
+            exit 1
+          fi
+          gh pr merge "${GITHUB_REF_NAME}" --merge

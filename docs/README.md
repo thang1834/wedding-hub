@@ -2,7 +2,14 @@
 
 Toàn bộ tài liệu thiết kế của Wedding Hub, tổ chức theo 6 nhóm đánh số
 01–06 cộng thư mục quyết định kiến trúc `adr/`. Trạng thái: khởi tạo tài
-liệu 17/12/2026, chưa có mã nguồn ứng dụng; mọi mô tả là thiết kế đích.
+liệu 17/12/2026; mã nguồn GĐ0–GĐ5 (tính năng 1–112) đã triển khai
+18/12/2026 (backend Rust Axum `backend/`, web Nuxt 4 `apps/web/`, khung
+Tauri 2 `apps/desktop/`), chưa deploy production; bản demo tĩnh GitHub
+Pages tại <https://thang1834.github.io/wedding-hub/> (dữ liệu mẫu, gắn
+nhãn demo). Bốn issue còn mở vì điều kiện bên ngoài: #101 (ứng dụng
+native/store + khóa VAPID/thiết bị thật), #103 (token Zalo OA thật),
+#108 (ACME/TLS tên miền riêng), #110 (đối tác bảo hiểm được cấp phép).
+Bảng theo dõi dự án: [GitHub Project #14](https://github.com/users/thang1834/projects/14).
 Tổng quan sản phẩm ở [README.md](../README.md), định hướng thiết kế ở
 [DESIGN.md](../DESIGN.md), lịch sử thay đổi ở [CHANGELOG.md](../CHANGELOG.md).
 

@@ -9,6 +9,18 @@ bản bắt đầu từ **1.0.0** (khởi tạo tài liệu); từ GĐ0 các m�
 
 ## [Unreleased]
 
+### Changed
+
+- 2026-12-20: Bù bookkeeping: repo đã chuyển từ Private sang public, bản
+  demo GitHub Pages đã bật (dữ liệu mẫu, chưa deploy production);
+  `docs/README.md` sửa trạng thái cũ "chưa có mã nguồn ứng dụng" thành
+  trạng thái thật (GĐ0–GĐ5 đã triển khai 18/12/2026) và thêm link
+  [GitHub Project #14](https://github.com/users/thang1834/projects/14)
+  vào `docs/README.md` + `README.md`; comment trạng thái vào 4 issue còn
+  mở #101/#103/#108/#110 (phần trong code đã xong, còn chờ điều kiện bên
+  ngoài); thêm workflow `auto-pr-merge.yml` tự mở PR từ branch `claude/*`
+  và tự gộp khi CI xanh đúng head (không xoá branch).
+
 ### Added
 
 - 2026-12-20: Demo mode (GitHub Pages) có mock API đầy đủ dữ liệu mẫu
@@ -37,7 +49,9 @@ bản bắt đầu từ **1.0.0** (khởi tạo tài liệu); từ GĐ0 các m�
   fallback dán link; khung Tauri 2 `apps/desktop/` + workflow
   desktop thủ công (chưa ký/store); bản demo tĩnh GitHub Pages
   (demo mode, banner dữ liệu mẫu, base `/wedding-hub/`, workflow
-  `pages.yml` — repo Private, bật Pages/public do chủ repo quyết).
+  `pages.yml` — repo khi đó còn Private; sau đó repo đã chuyển sang
+  public và bản demo Pages đã bật tại
+  <https://thang1834.github.io/wedding-hub/>).
 - GĐ5 tăng trưởng nền tảng (tính năng 95–112) + SMTP thật cho #10,
   chưa triển khai production. Giá gói thuê bao, hoa hồng giới
   thiệu, giá bấm quảng cáo và tỷ lệ đồng tài trợ là **mặc định giả
